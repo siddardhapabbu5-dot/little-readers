@@ -137,6 +137,7 @@ describe.skipIf(!hasDb)("Shared activities, mixed sessions and certificates", ()
       const r = await asParent(request(app).post(`/api/learning/sessions/${sessionId}/attempts`)).send({
         wordId,
         round: "LISTEN",
+        answerGiven: wordId,
         isCorrect: true,
       });
       expect(r.status).toBe(201);
@@ -207,8 +208,14 @@ describe.skipIf(!hasDb)("Shared activities, mixed sessions and certificates", ()
     const q = start.body.data.questions[0];
     const r = await asParent(
       request(app).post(`/api/learning/sessions/${start.body.data.sessionId}/attempts`)
-    ).send({ wordId: q.word.id, round: "QUIZ", isCorrect: true });
+    ).send({
+      wordId: q.word.id,
+      round: "QUIZ",
+      answerGiven: q.word.text,
+      isCorrect: true,
+    });
     expect(r.status).toBe(201);
+    expect(r.body.data.isCorrect).toBe(true);
     const done = await asParent(
       request(app).post(`/api/learning/sessions/${start.body.data.sessionId}/complete`)
     ).send({ durationSec: 20 });

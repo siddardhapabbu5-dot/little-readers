@@ -555,6 +555,11 @@ export async function activateVerifiedPayment(
           },
         });
       }
+      // Login routing and legacy seat checks use this flag; grade entitlement already unlocks Learn.
+      await tx.child.update({
+        where: { id: child.id },
+        data: { hasLearningSeat: true },
+      });
     } else if (familyPurposes.has(purpose)) {
       const base = latestWebExpiry ?? now;
       const expiresAt = addPeriod(base, purpose, meta.durationMonths);

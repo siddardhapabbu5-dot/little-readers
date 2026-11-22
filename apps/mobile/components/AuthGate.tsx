@@ -3,7 +3,14 @@ import { ActivityIndicator, View } from "react-native";
 import { Redirect } from "expo-router";
 import { apiRequest, ApiError } from "../services/api";
 import { roleAllowed, routeForRole } from "../services/auth-errors";
-import { clearSession, getToken, getUser, saveUser } from "../services/secure";
+import { resolveLoginHrefAfterSessionClear } from "../services/login-intent";
+import {
+  clearSession,
+  getToken,
+  getUser,
+  saveLoginIntent,
+  saveUser,
+} from "../services/secure";
 import { colors } from "../theme";
 
 type AuthUser = { id: string; name: string; email: string; role: string };
@@ -24,6 +31,7 @@ export function AuthGate({
     "loading"
   );
   const [fallback, setFallback] = useState("/(tabs)/home");
+  const [loginHref, setLoginHref] = useState("/login");
 
   useEffect(() => {
     let cancelled = false;
@@ -32,7 +40,11 @@ export function AuthGate({
         const token = await getToken();
         const cached = await getUser<AuthUser>();
         if (!token || !cached) {
-          if (!cancelled) setState("login");
+          const href = await resolveLoginHrefAfterSessionClear(cached?.role);
+          if (!cancelled) {
+            setLoginHref(href);
+            setState("login");
+          }
           return;
         }
 
@@ -62,8 +74,19 @@ export function AuthGate({
           }
         } catch (err) {
           if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+            // DEF-02: persist Student tab before wipe (password change / revoked session).
+            if (cached.role === "STUDENT") {
+              await saveLoginIntent({
+                mode: "student",
+                studentLoginId: cached.email?.trim() || undefined,
+              });
+            }
+            const href = await resolveLoginHrefAfterSessionClear(cached.role);
             await clearSession();
-            if (!cancelled) setState("login");
+            if (!cancelled) {
+              setLoginHref(href);
+              setState("login");
+            }
             return;
           }
           // Offline / transient: fall back to cached role for this session.
@@ -79,7 +102,11 @@ export function AuthGate({
 
         if (!cancelled) setState("ok");
       } catch {
-        if (!cancelled) setState("login");
+        const href = await resolveLoginHrefAfterSessionClear(null);
+        if (!cancelled) {
+          setLoginHref(href);
+          setState("login");
+        }
       }
     })();
     return () => {
@@ -103,7 +130,7 @@ export function AuthGate({
   }
 
   if (state === "login") {
-    return <Redirect href="/login" />;
+    return <Redirect href={loginHref as any} />;
   }
 
   if (state === "forbidden") {

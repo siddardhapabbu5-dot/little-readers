@@ -280,9 +280,12 @@ export const submitQuestionAttemptSchema = z.object({
     "QUIZ",
     "REVISION",
   ]),
-  isCorrect: z.boolean(),
+  /** Ignored by server (T-SEC-07). Kept optional for older clients. */
+  isCorrect: z.boolean().optional(),
+  /** Selected word id (LISTEN) or typed/spelled answer — required for a correct grade. */
   answerGiven: z.string().max(100).optional(),
   usedClue: z.boolean().optional(),
+  /** Ignored by server (T-SEC-07). Kept optional for older clients. */
   pointsAwarded: z.coerce.number().int().min(0).max(100).optional(),
 });
 

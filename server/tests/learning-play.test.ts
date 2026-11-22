@@ -165,12 +165,14 @@ describe.skipIf(!hasDb)("Listen / Spell / progress persistence", () => {
       .send({
         wordId,
         round: "LISTEN",
-        isCorrect: true,
-        answerGiven: correctKey,
+        // Server grades from answerGiven = word id (A–D keys are not trusted).
+        answerGiven: wordId,
         usedClue: false,
+        isCorrect: true,
         pointsAwarded: 10,
       });
     expect(listen.status).toBe(201);
+    expect(listen.body.data.isCorrect).toBe(true);
     expect(listen.body.data.pointsAwarded).toBe(10);
     expect(listen.body.data.duplicate).toBe(false);
 
@@ -180,11 +182,12 @@ describe.skipIf(!hasDb)("Listen / Spell / progress persistence", () => {
       .send({
         wordId,
         round: "LETTER",
-        isCorrect: true,
         answerGiven: firstLetter,
+        isCorrect: true,
         pointsAwarded: 6,
       });
     expect(letter.status).toBe(201);
+    expect(letter.body.data.isCorrect).toBe(true);
     expect(letter.body.data.pointsAwarded).toBe(6);
   });
 
@@ -195,8 +198,8 @@ describe.skipIf(!hasDb)("Listen / Spell / progress persistence", () => {
       .send({
         wordId,
         round: "LISTEN",
+        answerGiven: wordId,
         isCorrect: true,
-        answerGiven: correctKey,
         pointsAwarded: 10,
       });
     expect(dup.status).toBe(201);

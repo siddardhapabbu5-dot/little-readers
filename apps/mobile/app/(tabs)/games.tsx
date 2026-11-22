@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
   type ImageSourcePropType,
 } from "react-native";
@@ -19,6 +20,8 @@ import { apiRequest, ApiError } from "../../services/api";
 import { getActiveChild, getUser, saveActiveChild } from "../../services/secure";
 import { displayEmoji } from "../../services/emoji";
 import { isOn, startActivity, useActivities } from "../../services/activities";
+import { canOpenChallengeWorld } from "../../services/challenge-world-visibility";
+import { contentMaxWidth } from "../../services/layout";
 import { openLearningActivity, resolveChildLevel } from "../../services/learning-nav";
 import { colors, radii, shadow } from "../../theme";
 
@@ -44,9 +47,12 @@ type DailyStatus = { completedToday: boolean; totalCompleted: number };
 /** Kids' game zone: pick a game first, then the words to play with. */
 export default function GamesTab() {
   const router = useRouter();
+  const { width: windowWidth } = useWindowDimensions();
+  const maxContent = contentMaxWidth(windowWidth);
   const params = useLocalSearchParams<{ categoryId?: string }>();
   const { activities } = useActivities();
   const [child, setChild] = useState<ChildRow | null>(null);
+  const [role, setRole] = useState<string | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [daily, setDaily] = useState<DailyStatus | null>(null);
   const [game, setGame] = useState<ActivityCode | null>(null);
@@ -60,6 +66,7 @@ export default function GamesTab() {
         setLoading(true);
         try {
           const user = await getUser<{ role?: string }>();
+          setRole(user?.role ?? null);
           let active = await getActiveChild<ChildRow>();
           // /children is Parent/User-only — Student JWT 401 clears the session.
           if (user?.role !== "STUDENT") {
@@ -159,7 +166,13 @@ export default function GamesTab() {
   return (
     <SkyBackground>
     <SafeAreaView style={styles.safe} edges={["top"]}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          maxContent ? { maxWidth: maxContent, alignSelf: "center", width: "100%" } : null,
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
         <SectionRow title="Game Zone 🎮" />
         <Text style={styles.sub}>
           {preset
@@ -168,7 +181,7 @@ export default function GamesTab() {
         </Text>
         <ErrorText>{error}</ErrorText>
 
-        {child && !blocked ? (
+        {child && !blocked && canOpenChallengeWorld(role) ? (
           <World
             emoji="🏆"
             image={art.trophy}

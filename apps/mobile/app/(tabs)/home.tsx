@@ -4,6 +4,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -25,6 +26,9 @@ import {
 } from "../../components/kids";
 import { ACTIVITY_ART, art, categoryTheme } from "../../components/illustrations";
 import { apiRequest, ApiError } from "../../services/api";
+import { canOpenChallengeWorld } from "../../services/challenge-world-visibility";
+import { gradeTheme } from "../../services/grade-theme";
+import { contentMaxWidth } from "../../services/layout";
 import { openLearningActivity, resolveChildLevel } from "../../services/learning-nav";
 import { isOn, startActivity, useActivities } from "../../services/activities";
 import type { ChallengeOverview } from "../../services/challenges";
@@ -43,7 +47,12 @@ type ChildRow = {
   hasLearningSeat?: boolean;
   learnWiseGrade?: { levelCode: string; gradeLabel: string } | null;
 };
-type GradeAccess = { entitled: boolean; gradeLabel: string; reason: string | null };
+type GradeAccess = {
+  entitled: boolean;
+  gradeLabel: string;
+  reason: string | null;
+  levelCode?: string | null;
+};
 type Category = {
   id: string;
   label: string;
@@ -129,14 +138,22 @@ export default function HomeTab() {
           setAccess(curriculum?.access ?? null);
           if (active && curriculum && curriculum.access?.entitled !== false) {
             setGroups(curriculum.groups ?? []);
-            // Progress + challenges routes are Parent/User-only (401 on Student JWT).
-            // .catch does not help — apiRequest clears the session on 401 before throw.
+            // Student JWT may read own /learning/progress (daily + achievements).
+            // Challenge World overview remains Parent-only.
+            const q = encodeURIComponent(active.id);
             if (u.role === "STUDENT") {
-              setProgress(null);
-              setDaily(null);
+              const [p, d] = await Promise.all([
+                apiRequest<ProgressPayload>(`/learning/progress/${active.id}`).catch(
+                  () => null
+                ),
+                apiRequest<DailyStatus>(
+                  `/learning/progress/${q}/daily-challenge`
+                ).catch(() => null),
+              ]);
+              setProgress(p);
+              setDaily(d);
               setWeek(null);
             } else {
-              const q = encodeURIComponent(active.id);
               const [p, d, w] = await Promise.all([
                 apiRequest<ProgressPayload>(`/learning/progress/${active.id}`),
                 apiRequest<DailyStatus>(`/learning/progress/${q}/daily-challenge`).catch(() => null),
@@ -180,11 +197,19 @@ export default function HomeTab() {
   const learnedAny = categories.some((c) => (c.progress?.wordsLearned ?? 0) > 0);
   const completedAny = categories.some((c) => c.progress?.completed);
   const summary = progress?.summary;
+  // Stars/words fallback from groups when overview is unavailable; daily uses overview.
+  const fromCategories = {
+    stars: categories.reduce((n, c) => n + (c.progress?.stars ?? 0), 0),
+    words: categories.reduce((n, c) => n + (c.progress?.wordsLearned ?? 0), 0),
+  };
   const dailyCompleted = summary?.daily?.wordsLearnedToday ?? 0;
   const dailyTarget = summary?.daily?.target ?? 5;
-  const stars = summary?.stars ?? 0;
-  const points = summary?.points ?? 0;
-  const words = summary?.wordsCorrect ?? summary?.wordsLearned ?? 0;
+  const stars = summary?.stars ?? fromCategories.stars;
+  const points = summary?.points ?? fromCategories.stars;
+  const words = summary?.wordsCorrect ?? summary?.wordsLearned ?? fromCategories.words;
+  const { width: windowWidth } = useWindowDimensions();
+  const maxContent = contentMaxWidth(windowWidth);
+  const theme = gradeTheme(access?.levelCode ?? child?.learnWiseGrade?.levelCode);
   const level = child
     ? (access?.gradeLabel ?? child.learnWiseGrade?.gradeLabel)?.split(" – ")[0] ??
       levelLabel(child.level) ??
@@ -243,16 +268,33 @@ export default function HomeTab() {
   return (
     <SkyBackground>
       <SafeAreaView style={styles.safe} edges={["top"]}>
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.content,
+            maxContent ? { maxWidth: maxContent, alignSelf: "center", width: "100%" } : null,
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
           <KidsHeader
             left={<IconButton emoji="☰" label="Profile" onPress={() => router.push("/(tabs)/profile")} />}
             right={
-              <IconButton
-                emoji="🏆"
-                label="Challenge World"
-                bg={colors.yellowSoft}
-                onPress={() => router.push("/challenge-world")}
-              />
+              canOpenChallengeWorld(user?.role) ? (
+                <IconButton
+                  emoji="🏆"
+                  label="Challenge World"
+                  bg={colors.yellowSoft}
+                  onPress={() => router.push("/challenge-world")}
+                />
+              ) : user?.role === "STUDENT" ? (
+                // Students: trophy is a Rewards shortcut — never Challenge World
+                // (Parent-only /challenges/* 401 must not bounce them to Login).
+                <IconButton
+                  emoji="🏆"
+                  label="Rewards"
+                  bg={colors.yellowSoft}
+                  onPress={() => router.push("/(tabs)/rewards")}
+                />
+              ) : undefined
             }
           />
 
@@ -260,10 +302,12 @@ export default function HomeTab() {
             name={child?.displayName ?? user?.name?.split(" ")[0] ?? "Champ"}
             message={
               child
-                ? `${level} · Let's learn something new!`
+                ? theme
+                  ? `${level} · ${theme.bannerTitle}`
+                  : `${level} · Let's learn something new!`
                 : "Ready to learn something awesome today?"
             }
-            character="🧒"
+            character={theme?.bannerEmoji ?? "🧒"}
           />
 
           <ErrorText>{error}</ErrorText>
@@ -356,18 +400,20 @@ export default function HomeTab() {
                   disabled={!learnedAny}
                   onPress={openDaily}
                 />
-                <FeatureTile
-                  wide
-                  title="Weekly Challenge"
-                  subtitle={
-                    week
-                      ? `${week.weekPoints} points this week · ${weekGoalsDone}/${week.goals.length} goals done`
-                      : "Weekly goals, badges and leaderboards."
-                  }
-                  image={art.trophy}
-                  tint="#EDE7FF"
-                  onPress={() => router.push("/challenge-world")}
-                />
+                {canOpenChallengeWorld(user?.role) ? (
+                  <FeatureTile
+                    wide
+                    title="Weekly Challenge"
+                    subtitle={
+                      week
+                        ? `${week.weekPoints} points this week · ${weekGoalsDone}/${week.goals.length} goals done`
+                        : "Weekly goals, badges and leaderboards."
+                    }
+                    image={art.trophy}
+                    tint="#EDE7FF"
+                    onPress={() => router.push("/challenge-world")}
+                  />
+                ) : null}
                 <FeatureTile
                   title="My Rewards"
                   subtitle={`⭐ ${stars} stars`}
@@ -382,13 +428,15 @@ export default function HomeTab() {
                   tint={colors.cream}
                   onPress={() => router.push("/(tabs)/rewards")}
                 />
-                <FeatureTile
-                  title="Leaderboard"
-                  subtitle={week?.globalRank ? `Rank #${week.globalRank.rank}` : "Weekly ranks"}
-                  emoji="🥇"
-                  tint={colors.skySoft}
-                  onPress={() => router.push({ pathname: "/challenge-world", params: { tab: "global" } })}
-                />
+                {canOpenChallengeWorld(user?.role) ? (
+                  <FeatureTile
+                    title="Leaderboard"
+                    subtitle={week?.globalRank ? `Rank #${week.globalRank.rank}` : "Weekly ranks"}
+                    emoji="🥇"
+                    tint={colors.skySoft}
+                    onPress={() => router.push({ pathname: "/challenge-world", params: { tab: "global" } })}
+                  />
+                ) : null}
                 <FeatureTile
                   wide
                   title="Revision World"

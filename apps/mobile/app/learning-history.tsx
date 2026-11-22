@@ -13,7 +13,7 @@ import { IconButton, KidsHeader, SkyBackground } from "../components/kids";
 import { AuthGate } from "../components/AuthGate";
 import { apiRequest, ApiError } from "../services/api";
 import { ROLE_SETS } from "../services/auth-errors";
-import { getActiveChild } from "../services/secure";
+import { getActiveChild, getUser } from "../services/secure";
 import { colors, radii, shadow } from "../theme";
 
 type HistoryItem = {
@@ -66,6 +66,16 @@ export default function LearningHistoryScreen() {
       void (async () => {
         setLoading(true);
         try {
+          const user = await getUser<{ role?: string }>();
+          // /learning/progress/*/history is Parent/User-only — skip for Student JWT.
+          if (user?.role === "STUDENT") {
+            setItems([]);
+            setHasMore(false);
+            setError(
+              "Learning history is available on a Parent account. Your progress still saves when you play."
+            );
+            return;
+          }
           const active = await getActiveChild<{ id: string }>();
           const id = String(params.childId || active?.id || "");
           if (!id) {

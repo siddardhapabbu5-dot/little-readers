@@ -13,13 +13,14 @@ No production fixes applied in this audit.
 ### D-L1-001 — No stored audio for Grade-1 vocabulary
 | Field | Value |
 |-------|--------|
-| Severity | **P1** (product honesty / quality) |
-| Status | **OPEN** / may be **ACCEPTED RISK** if TTS is the intended design |
+| Severity | **P1** (product honesty / quality) → closed as accepted design |
+| Status | **ACCEPTED** (2026-11-21) — Android on-device TTS is the approved Grade 1 voice solution |
 | Area | Content / Speak-Listen |
-| Finding | All **750** Grade-1 `VocabularyWord.audioUrl` values are `null`. Playback uses on-device TTS (`expo-speech` / `speakWord`). |
-| Impact | Clients may expect recorded human audio; quality varies by device voice pack; no CDN audio fallback. |
-| Evidence | Production Prisma aggregate: `withAudioUrl=0`, `missingAudio=750`; `speech.ts` uses `Speech.speak`, not `audioUrl`. |
-| Suggested fix (not executed) | Either (a) publish TTS as official Listen behaviour in client docs/store listing, or (b) generate/upload audio assets and set `audioUrl` under a separate approved content release. |
+| Finding | Grade-1 does not ship a recorded MP3 library. Listen / learning pronunciation uses **`expo-speech`** (`speakWord` / kid profile). Optional recorded-`audioUrl` path remains in client for a **future** phase if needed. |
+| Decision | Paid AI / studio MP3 generation is **not required** for current children’s learning requirements. **Do not** generate or upload 750 MP3 files for this release. |
+| Impact | Pronunciation quality depends on the device English voice pack; disclose TTS (not studio audio) in parent/store copy as needed (`LEVEL1_TTS_DISCLOSURE.md`). |
+| Evidence | Owner approval 2026-11-21; `speech.ts` KID rate 0.78 / pitch 1.35; `play.tsx` + `word-audio` TTS path; prior VC37/VC39 Listen Play TTS on S24; inventory 750 speakable words |
+| Future note | Recorded audio may be introduced later under a separate approved content release without removing TTS fallback. |
 
 ---
 
@@ -51,12 +52,12 @@ No production fixes applied in this audit.
 | Field | Value |
 |-------|--------|
 | Severity | **P2** |
-| Status | **OPEN** |
-| Area | Dual payment / seats |
-| Finding | `tests/dual-payment.test.ts` entitlement/seats case failed: `POST /api/children` → 400 (expected 201) when seating a second child. |
-| Impact | Level-1 Razorpay success/fail/cancel/idempotency/expiry session gates still PASS; full dual-seat claim blocked. |
-| Evidence | Vitest FAIL 2026-11-18; AssertionError at dual-payment.test.ts ~501 |
-| Suggested fix (not executed) | Investigate seat capacity / validation; requires separate approval. |
+| Status | **CLOSED** (2026-11-21) — test payload missing `level`; fixed with `level: "LEVEL_1"` only |
+| Area | Dual payment / seats (test drift) |
+| Finding | `tests/dual-payment.test.ts` entitlement/seats case failed: `POST /api/children` → 400 (expected 201). Root cause: `mk` omitted required `level`/`levelId`. |
+| Impact | Was residual only; Razorpay gates already PASS. |
+| Evidence | `dual-payment.test.ts` **12/12 PASS** after payload fix; see `docs/LEARNWISE_PAY_DEF_01_ROOT_CAUSE_REVIEW.md` |
+| Fix | Test-only; no payment/seat/plan code or production data changes. |
 
 ---
 
@@ -78,7 +79,7 @@ No production fixes applied in this audit.
 | Priority | Count | Notes |
 |----------|------:|-------|
 | P0 | 0 | |
-| P1 | 1 open | D-L1-001 TTS audio (D-L1-002 device suite closed; AD-30 waived) |
+| P1 | 0 open | D-L1-001 **ACCEPTED** (Android TTS); D-L1-002 closed; AD-30 waived |
 | P2 | 1 open + 1 waived note | PAY-DEF-01 open; AD-30 slow-network waived |
 
 **No P0 content-integrity defects** found for Grade-1 vocabulary completeness or image availability.

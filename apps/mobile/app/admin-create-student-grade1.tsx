@@ -642,7 +642,7 @@ export default function AdminCreateStudentGrade1Screen() {
           </View>
         ) : null}
 
-        {step === "details" || step === "confirm" ? (
+        {step === "details" ? (
           <View style={styles.card}>
             <Text style={styles.label}>Student display name</Text>
             <TextInput
@@ -675,17 +675,19 @@ export default function AdminCreateStudentGrade1Screen() {
               autoCorrect={false}
               value={preferredStudentLoginId}
               onChangeText={(v) => {
-                setPreferredStudentLoginId(v);
+                setPreferredStudentLoginId(v.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12));
                 setIdSuggestions([]);
                 setError(null);
+                setInfo(null);
               }}
               editable={!loading}
+              maxLength={12}
               placeholder="e.g. ARJUN or RIYA"
               placeholderTextColor="#9AA0B5"
               accessibilityLabel="Preferred Student ID"
             />
             <Text style={styles.hint}>
-              3–12 letters or numbers. Leave blank to auto-generate, or tap Generate.
+              Tap the Student ID field to type your own (3–12 letters or numbers), or tap Generate.
             </Text>
             <Pressable
               style={styles.secondary}
@@ -718,46 +720,98 @@ export default function AdminCreateStudentGrade1Screen() {
               </Text>
             ) : null}
             {info ? <Text style={styles.info}>{info}</Text> : null}
-            {step === "details" ? (
-              <Pressable
-                style={[styles.cta, loading && styles.ctaDisabled]}
-                disabled={loading}
-                onPress={() => {
-                  if (validateDetails()) setStep("confirm");
-                }}
-              >
-                <Text style={styles.ctaText}>Review</Text>
-              </Pressable>
-            ) : (
-              <>
-                <Text style={styles.confirmLine}>Name: {displayName.trim()}</Text>
-                <Text style={styles.confirmLine}>Birth year: {birthYear}</Text>
-                <Text style={styles.confirmLine}>
-                  Student ID:{" "}
-                  {preferredStudentLoginId.trim()
-                    ? preferredStudentLoginId.trim().toUpperCase()
-                    : "(auto-generate)"}
-                </Text>
-                <Pressable
-                  style={[styles.cta, loading && styles.ctaDisabled]}
-                  disabled={loading}
-                  onPress={() => void onCreate()}
-                >
-                  {loading ? (
-                    <ActivityIndicator color="#fff" />
-                  ) : (
-                    <Text style={styles.ctaText}>Create student account</Text>
-                  )}
-                </Pressable>
-                <Pressable
-                  style={styles.secondary}
-                  disabled={loading}
-                  onPress={() => setStep("details")}
-                >
-                  <Text style={styles.secondaryText}>Edit details</Text>
-                </Pressable>
-              </>
-            )}
+            <Pressable
+              style={[styles.cta, loading && styles.ctaDisabled]}
+              disabled={loading}
+              onPress={() => {
+                if (validateDetails()) setStep("confirm");
+              }}
+            >
+              <Text style={styles.ctaText}>Review</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {step === "confirm" ? (
+          <View style={styles.card}>
+            <Text style={styles.confirmLine}>Name: {displayName.trim()}</Text>
+            <Text style={styles.confirmLine}>Birth year: {birthYear}</Text>
+            <Text style={styles.meta}>Grade: Grade 1 (LEVEL_1) · Seat: not granted</Text>
+
+            <Text style={[styles.label, { marginTop: 12 }]}>Edit Student ID</Text>
+            <TextInput
+              style={styles.input}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              value={preferredStudentLoginId}
+              onChangeText={(v) => {
+                setPreferredStudentLoginId(v.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12));
+                setIdSuggestions([]);
+                setError(null);
+                setInfo(null);
+              }}
+              editable={!loading}
+              maxLength={12}
+              placeholder="Type a Student ID or leave blank to auto-generate"
+              placeholderTextColor="#9AA0B5"
+              accessibilityLabel="Edit Student ID before creating"
+            />
+            <Text style={styles.hint}>
+              Change the ID here before creating. 3–12 letters or numbers.
+            </Text>
+            <Pressable
+              style={styles.secondary}
+              disabled={loading}
+              onPress={() => void suggestDefaultId()}
+            >
+              <Text style={styles.secondaryText}>Generate another Student ID</Text>
+            </Pressable>
+            {idSuggestions.length ? (
+              <View style={styles.suggestRow}>
+                {idSuggestions.map((s) => (
+                  <Pressable
+                    key={s}
+                    style={styles.suggestChip}
+                    onPress={() => {
+                      setPreferredStudentLoginId(s);
+                      setIdSuggestions([]);
+                      setError(null);
+                    }}
+                  >
+                    <Text style={styles.suggestText}>{s}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
+
+            {error ? (
+              <Text style={styles.error} accessibilityRole="alert">
+                {error}
+              </Text>
+            ) : null}
+            {info ? <Text style={styles.info}>{info}</Text> : null}
+
+            <Pressable
+              style={[styles.cta, loading && styles.ctaDisabled]}
+              disabled={loading}
+              onPress={() => void onCreate()}
+            >
+              {loading ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.ctaText}>Create student account</Text>
+              )}
+            </Pressable>
+            <Pressable
+              style={styles.secondary}
+              disabled={loading}
+              onPress={() => {
+                setInfo(null);
+                setStep("details");
+              }}
+            >
+              <Text style={styles.secondaryText}>Edit name / birth year</Text>
+            </Pressable>
           </View>
         ) : null}
 

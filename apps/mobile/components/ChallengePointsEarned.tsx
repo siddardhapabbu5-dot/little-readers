@@ -1,5 +1,7 @@
+import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
+import { getUser } from "../services/secure";
 import { colors, radii } from "../theme";
 
 export type ChallengeResult = {
@@ -12,12 +14,14 @@ export type ChallengeResult = {
 /** Results-card row: weekly challenge points earned by this session. */
 export function ChallengePointsEarned({ challenge }: { challenge?: ChallengeResult }) {
   const router = useRouter();
+  const [isStudent, setIsStudent] = useState(false);
+  useEffect(() => {
+    void getUser<{ role?: string }>().then((u) => setIsStudent(u?.role === "STUDENT"));
+  }, []);
   if (!challenge || (!challenge.totalAwarded && !challenge.limited.length)) return null;
-  return (
-    <Pressable
-      onPress={() => router.push("/challenge-world")}
-      style={({ pressed }) => [styles.card, { opacity: pressed ? 0.85 : 1 }]}
-    >
+
+  const body = (
+    <>
       <Text style={styles.big}>🏆</Text>
       <View style={{ flex: 1 }}>
         {challenge.totalAwarded > 0 ? (
@@ -34,8 +38,22 @@ export function ChallengePointsEarned({ challenge }: { challenge?: ChallengeResu
         {challenge.newBadges?.length ? (
           <Text style={styles.body}>New badge: {challenge.newBadges.join(", ")} 🎉</Text>
         ) : null}
-        <Text style={styles.link}>Open Challenge World →</Text>
+        {!isStudent ? <Text style={styles.link}>Open Challenge World →</Text> : null}
       </View>
+    </>
+  );
+
+  // Challenge World APIs are Parent-only — Students see points copy but cannot navigate there.
+  if (isStudent) {
+    return <View style={styles.card}>{body}</View>;
+  }
+
+  return (
+    <Pressable
+      onPress={() => router.push("/challenge-world")}
+      style={({ pressed }) => [styles.card, { opacity: pressed ? 0.85 : 1 }]}
+    >
+      {body}
     </Pressable>
   );
 }

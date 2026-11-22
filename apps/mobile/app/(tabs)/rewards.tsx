@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -16,8 +17,12 @@ import {
   IconButton,
   KidsHeader,
   RewardBanner,
-  SectionRow, SkyBackground } from "../../components/kids";
+  SectionRow,
+  SkyBackground,
+} from "../../components/kids";
 import { apiRequest, ApiError } from "../../services/api";
+import { canOpenChallengeWorld } from "../../services/challenge-world-visibility";
+import { contentMaxWidth } from "../../services/layout";
 import { getActiveChild, getUser } from "../../services/secure";
 import { displayEmoji } from "../../services/emoji";
 import { colors, radii, shadow } from "../../theme";
@@ -104,8 +109,11 @@ type ProgressData = {
 
 export default function RewardsTab() {
   const router = useRouter();
+  const { width: windowWidth } = useWindowDimensions();
+  const maxContent = contentMaxWidth(windowWidth);
   const [data, setData] = useState<ProgressData | null>(null);
   const [childId, setChildId] = useState<string | null>(null);
+  const [role, setRole] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -115,7 +123,13 @@ export default function RewardsTab() {
         setLoading(true);
         try {
           const user = await getUser<{ role?: string }>();
-          const child = await getActiveChild<{ id: string; displayName: string }>();
+          setRole(user?.role ?? null);
+          const child = await getActiveChild<{
+            id: string;
+            displayName: string;
+            level?: string;
+            learnWiseGrade?: { levelCode: string } | null;
+          }>();
           if (!child) {
             setError("Select a child from Home or Learn first.");
             setData(null);
@@ -123,12 +137,7 @@ export default function RewardsTab() {
             return;
           }
           setChildId(child.id);
-          // /learning/progress/* is Parent/User-role gated — Student JWT gets 401 and session wipe.
-          if (user?.role === "STUDENT") {
-            setData(null);
-            setError(null);
-            return;
-          }
+          // Student JWT may read own progress overview (daily goal + achievements board).
           const payload = await apiRequest<ProgressData>(
             `/learning/progress/${child.id}`
           );
@@ -151,7 +160,13 @@ export default function RewardsTab() {
   return (
     <SkyBackground>
     <SafeAreaView style={styles.safe} edges={["top"]}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          maxContent ? { maxWidth: maxContent, alignSelf: "center", width: "100%" } : null,
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
         <KidsHeader
           title="My Rewards"
           left={<IconButton emoji="←" onPress={() => router.push("/(tabs)/home")} />}
@@ -195,19 +210,21 @@ export default function RewardsTab() {
               </Text>
             </View>
 
-            <Pressable
-              onPress={() => router.push("/challenge-world")}
-              style={({ pressed }) => [
-                styles.rowCard,
-                shadow.soft,
-                { backgroundColor: "#EDE9FE", opacity: pressed ? 0.85 : 1 },
-              ]}
-            >
-              <Text style={styles.rowTitle}>🏆 Challenge World</Text>
-              <Text style={styles.rowMeta}>
-                Weekly points, goals, leaderboards and weekly badges. Tap to open →
-              </Text>
-            </Pressable>
+            {canOpenChallengeWorld(role) ? (
+              <Pressable
+                onPress={() => router.push("/challenge-world")}
+                style={({ pressed }) => [
+                  styles.rowCard,
+                  shadow.soft,
+                  { backgroundColor: "#EDE9FE", opacity: pressed ? 0.85 : 1 },
+                ]}
+              >
+                <Text style={styles.rowTitle}>🏆 Challenge World</Text>
+                <Text style={styles.rowMeta}>
+                  Weekly points, goals, leaderboards and weekly badges. Tap to open →
+                </Text>
+              </Pressable>
+            ) : null}
 
             <SectionRow title="Badge collection ⭐" />
             <View style={styles.badgeGrid}>

@@ -29,7 +29,8 @@ import { apiRequest } from "../services/learning-session";
 import { ROLE_SETS } from "../services/auth-errors";
 import { VocabVisual } from "../components/VocabVisual";
 import { displayEmoji } from "../services/emoji";
-import { prefetchKidVoice, speakWord } from "../services/speech";
+import { speakWord } from "../services/speech";
+import { playWordSound, prefetchWordAudio } from "../services/word-audio";
 import { getActiveChild } from "../services/secure";
 import { colors, radii, shadow } from "../theme";
 
@@ -134,7 +135,7 @@ export default function PlayScreen() {
   const question = session?.questions[qIndex] ?? null;
 
   useEffect(() => {
-    prefetchKidVoice();
+    prefetchWordAudio();
   }, []);
 
   useEffect(() => {
@@ -183,7 +184,13 @@ export default function PlayScreen() {
               ? "LETTER"
               : "LISTEN";
         setRound(preferred);
-        if (questions[0]) void speakWord(questions[0].word.text, { profile: "kid" });
+        if (questions[0]) {
+          void playWordSound({
+            text: questions[0].word.text,
+            audioUrl: questions[0].word.audioUrl,
+            profile: "kid",
+          });
+        }
       } catch (err) {
         if (err instanceof ApiError && err.status === 402) {
           const code =
@@ -268,7 +275,13 @@ export default function PlayScreen() {
     setHighlightCorrect(false);
     setSpellValue("");
     setRound("LETTER");
-    if (question) void speakWord(question.word.text);
+    if (question) {
+      void playWordSound({
+        text: question.word.text,
+        audioUrl: question.word.audioUrl,
+        profile: "kid",
+      });
+    }
   }, [question]);
 
   const goNextQuestion = useCallback(async () => {
@@ -306,12 +319,25 @@ export default function PlayScreen() {
     setQIndex(next);
     setRound("LISTEN");
     setSaving(false);
-    void speakWord(session.questions[next].word.text);
+    void playWordSound({
+      text: session.questions[next].word.text,
+      audioUrl: session.questions[next].word.audioUrl,
+      profile: "kid",
+    });
   }, [qIndex, session]);
 
   async function onListenPick(option: ListenOption) {
     if (!question || feedback === "ok" || saving) return;
-    void speakWord(option.text);
+    // Option tiles do not carry audioUrl — TTS unless this is the prompt word.
+    if (option.isCorrect) {
+      void playWordSound({
+        text: question.word.text,
+        audioUrl: question.word.audioUrl,
+        profile: "kid",
+      });
+    } else {
+      void playWordSound({ text: option.text, audioUrl: null, profile: "kid" });
+    }
     if (option.isCorrect) {
       try {
         setSaving(true);
@@ -319,7 +345,8 @@ export default function PlayScreen() {
           wordId: question.word.id,
           round: "LISTEN",
           isCorrect: true,
-          answerGiven: option.key,
+          // Server grades by selected option wordId (A–D keys are not trusted).
+          answerGiven: option.wordId ?? question.word.id,
           usedClue,
           pointsAwarded: usedClue ? 5 : 10,
         });
@@ -333,7 +360,11 @@ export default function PlayScreen() {
       }
     } else {
       setFeedback("try");
-      void speakWord(question.word.text);
+      void playWordSound({
+        text: question.word.text,
+        audioUrl: question.word.audioUrl,
+        profile: "kid",
+      });
     }
   }
 
@@ -411,7 +442,11 @@ export default function PlayScreen() {
       void speakWord(question.word.firstLetter);
     } else {
       setClue(`Starts with “${question.word.firstLetter}” · ${question.word.meaning}`);
-      void speakWord(question.word.text);
+      void playWordSound({
+        text: question.word.text,
+        audioUrl: question.word.audioUrl,
+        profile: "kid",
+      });
     }
   }
 
@@ -568,7 +603,13 @@ export default function PlayScreen() {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Play the word"
-                    onPress={() => void speakWord(question.word.text, { profile: "kid" })}
+                    onPress={() =>
+                      void playWordSound({
+                        text: question.word.text,
+                        audioUrl: question.word.audioUrl,
+                        profile: "kid",
+                      })
+                    }
                     style={({ pressed }) => [styles.bigAudio, { transform: [{ scale: pressed ? 0.94 : 1 }] }]}
                   >
                     <Text style={styles.bigAudioIcon}>🔊</Text>
@@ -620,7 +661,13 @@ export default function PlayScreen() {
               <View style={styles.audioRow}>
                 <SoftButton
                   label="🔊 Play"
-                  onPress={() => void speakWord(question.word.text, { profile: "kid" })}
+                  onPress={() =>
+                    void playWordSound({
+                      text: question.word.text,
+                      audioUrl: question.word.audioUrl,
+                      profile: "kid",
+                    })
+                  }
                 />
                 <SoftButton label="Clue" onPress={showClue} />
               </View>
@@ -656,7 +703,6 @@ export default function PlayScreen() {
                           ]}
                           disabled={feedback === "ok" || saving}
                           onPress={() => {
-                            void speakWord(opt.text, { profile: "kid" });
                             void onListenPick(opt);
                           }}
                         >
@@ -711,7 +757,11 @@ export default function PlayScreen() {
                       setFeedback(null);
                       setSpellValue("");
                       setRound("SPELL");
-                      void speakWord(question.word.text, { profile: "kid" });
+                      void playWordSound({
+                        text: question.word.text,
+                        audioUrl: question.word.audioUrl,
+                        profile: "kid",
+                      });
                     }}
                   />
                 </View>
@@ -772,7 +822,11 @@ export default function PlayScreen() {
                   label="Again"
                   onPress={() => {
                     setFeedback(null);
-                    void speakWord(question.word.text, { profile: "kid" });
+                    void playWordSound({
+                      text: question.word.text,
+                      audioUrl: question.word.audioUrl,
+                      profile: "kid",
+                    });
                   }}
                 />
                 {round === "LETTER" || round === "SPELL" ? (

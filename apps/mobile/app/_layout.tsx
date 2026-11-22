@@ -16,7 +16,13 @@ import { PhoneFrame } from "../components/PhoneFrame";
 import { API_URL, checkParentSessionAlive } from "../services/api";
 import { probeApiReachable } from "../services/network";
 import { lockParentGate, shouldLockOnPath } from "../services/parent-gate";
-import { clearSession, ensureClientFreshStart } from "../services/secure";
+import { resolveLoginHrefAfterSessionClear } from "../services/login-intent";
+import {
+  clearSession,
+  ensureClientFreshStart,
+  getUser,
+  saveLoginIntent,
+} from "../services/secure";
 import { setUnauthorizedHandler } from "../services/session";
 import { colors } from "../theme";
 import { TvRoot } from "../tv/TvRoot";
@@ -78,8 +84,16 @@ function PhoneLayout() {
     void ensureClientFreshStart().catch(() => undefined);
     setUnauthorizedHandler(() => {
       void (async () => {
+        const cached = await getUser<{ role?: string; email?: string }>();
+        if (cached?.role === "STUDENT") {
+          await saveLoginIntent({
+            mode: "student",
+            studentLoginId: cached.email?.trim() || undefined,
+          });
+        }
+        const href = await resolveLoginHrefAfterSessionClear(cached?.role);
         await clearSession();
-        router.replace("/login");
+        router.replace(href as never);
       })();
     });
 
@@ -93,8 +107,16 @@ function PhoneLayout() {
             await probeApiReachable(`${API_URL}/health`);
             const status = await checkParentSessionAlive();
             if (status === "revoked") {
+              const cached = await getUser<{ role?: string; email?: string }>();
+              if (cached?.role === "STUDENT") {
+                await saveLoginIntent({
+                  mode: "student",
+                  studentLoginId: cached.email?.trim() || undefined,
+                });
+              }
+              const href = await resolveLoginHrefAfterSessionClear(cached?.role);
               await clearSession();
-              router.replace("/login");
+              router.replace(href as never);
             }
           } catch {
             /* ignore transient network errors on resume — do not invent offline sync */

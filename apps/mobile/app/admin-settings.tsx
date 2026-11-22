@@ -8,7 +8,8 @@ import { AuthGate } from "../components/AuthGate";
 import { ProfilePhoto } from "../components/ProfilePhoto";
 import { PrimaryButton } from "../components/ui";
 import { ROLE_SETS } from "../services/auth-errors";
-import { clearSession, getUser } from "../services/secure";
+import { logoutAndClearSession } from "../services/logout";
+import { getUser } from "../services/secure";
 import { adminColors, radii, shadow } from "../theme";
 
 type AuthUser = { id: string; name: string; email: string; role: string };
@@ -91,8 +92,8 @@ export default function AdminSettingsScreen() {
   );
 
   async function logout() {
-    await clearSession();
-    router.replace("/login");
+    const href = await logoutAndClearSession();
+    router.replace(href as never);
   }
 
   function renderLinks(

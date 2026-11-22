@@ -86,6 +86,18 @@ function ensureWebVoicesLoaded() {
   });
 }
 
+/** Stop any in-progress TTS utterance. */
+export function stopSpeaking() {
+  try {
+    Speech.stop();
+    if (Platform.OS === "web" && typeof window !== "undefined" && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
 /** Speaks a word for Listen / Spell. Grade-1 uses a kid-friendly voice when available. */
 export async function speakWord(text: string, options?: SpeakOptions) {
   const value = text.trim();
@@ -96,7 +108,7 @@ export async function speakWord(text: string, options?: SpeakOptions) {
   const pitch = options?.pitch ?? (profile === "kid" ? KID.pitch : 1);
 
   try {
-    Speech.stop();
+    stopSpeaking();
     ensureWebVoicesLoaded();
 
     // Web browser TTS via speechSynthesis (Expo web / Chrome preview)

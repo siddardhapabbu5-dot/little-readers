@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Platform, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -9,6 +9,7 @@ import { RegistrationSteps } from "../../components/RegistrationSteps";
 import { RequireParentGate } from "../../components/RequireParentGate";
 import { apiRequest, ApiError } from "../../services/api";
 import { ROLE_SETS } from "../../services/auth-errors";
+import { getUser } from "../../services/secure";
 import { colors } from "../../theme";
 
 type Receipt = {
@@ -58,6 +59,44 @@ function day(value: string | null) {
 }
 
 export default function ReceiptScreen() {
+  const [role, setRole] = useState<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    let alive = true;
+    void getUser<{ role: string }>().then((u) => {
+      if (alive) setRole(u?.role ?? null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  if (role === undefined) {
+    return (
+      <View style={styles.roleLoading}>
+        <ActivityIndicator color={colors.primary} size="large" />
+      </View>
+    );
+  }
+
+  if (role === "STUDENT") {
+    return (
+      <AuthGate roles={ROLE_SETS.parentOrStudentBilling}>
+        <ReceiptBody isStudent />
+      </AuthGate>
+    );
+  }
+
+  return (
+    <AuthGate roles={ROLE_SETS.parentFamily}>
+      <RequireParentGate>
+        <ReceiptBody isStudent={false} />
+      </RequireParentGate>
+    </AuthGate>
+  );
+}
+
+function ReceiptBody({ isStudent }: { isStudent: boolean }) {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const [receipt, setReceipt] = useState<Receipt | null>(null);
@@ -67,20 +106,21 @@ export default function ReceiptScreen() {
     useCallback(() => {
       void (async () => {
         try {
-          setReceipt(await apiRequest<Receipt>(`/payments/${id}/receipt`));
+          const path = isStudent ? `/student/payments/${id}/receipt` : `/payments/${id}/receipt`;
+          setReceipt(await apiRequest<Receipt>(path));
           setError(null);
         } catch (err) {
           setError(err instanceof ApiError ? err.message : "Could not load the receipt");
         }
       })();
-    }, [id])
+    }, [id, isStudent])
   );
 
   const rows: [string, string][] = receipt
     ? [
         ["Receipt no.", receipt.receiptNumber],
         ["Payment date", new Date(receipt.paidAt).toLocaleString()],
-        ["Parent", receipt.parentName || receipt.parentEmail],
+        [isStudent ? "Account" : "Parent", receipt.parentName || receipt.parentEmail],
         ["Email", receipt.parentEmail],
         ...(receipt.childNames?.length
           ? ([[receipt.childNames.length > 1 ? "Children" : "Child", receipt.childNames.join(", ")]] as [string, string][])
@@ -113,55 +153,60 @@ export default function ReceiptScreen() {
   }
 
   return (
-    <AuthGate roles={ROLE_SETS.parentFamily}>
-      <RequireParentGate>
-      <SafeAreaView style={styles.safe}>
-        <ScrollView contentContainerStyle={styles.content}>
-          <RegistrationSteps step={7} />
-          <ErrorText>{error}</ErrorText>
-          {!receipt && !error ? <ActivityIndicator color={colors.primary} /> : null}
-          {receipt ? (
-            <>
-              <View style={styles.hero}>
-                <Ionicons name="checkmark-circle" size={56} color={colors.success} />
-                <Title>Payment successful</Title>
-                <Text style={styles.meta}>Verified by Learn Wise. Your subscription is active.</Text>
-              </View>
-              <Card style={{ gap: 10 }}>
-                {rows.map(([k, v]) =>
-                  STACKED.has(k) ? (
-                    <View key={k} style={{ gap: 2 }}>
-                      <Text style={styles.label}>{k}</Text>
-                      <Text style={styles.idValue} selectable>
-                        {v}
-                      </Text>
-                    </View>
-                  ) : (
-                    <View key={k} style={styles.row}>
-                      <Text style={styles.label}>{k}</Text>
-                      <Text
-                        style={[styles.value, k === "Total paid" && styles.total]}
-                        selectable
-                      >
-                        {v}
-                      </Text>
-                    </View>
-                  )
-                )}
-              </Card>
-              <SoftButton label="Share receipt" onPress={() => void share()} />
-            </>
-          ) : null}
-          <PrimaryButton label="Go to parent dashboard" onPress={() => router.replace("/parent")} />
-        </ScrollView>
-      </SafeAreaView>
-      </RequireParentGate>
-    </AuthGate>
+    <SafeAreaView style={styles.safe}>
+      <ScrollView contentContainerStyle={styles.content}>
+        {!isStudent ? <RegistrationSteps step={7} /> : null}
+        <ErrorText>{error}</ErrorText>
+        {!receipt && !error ? <ActivityIndicator color={colors.primary} /> : null}
+        {receipt ? (
+          <>
+            <View style={styles.hero}>
+              <Ionicons name="checkmark-circle" size={56} color={colors.success} />
+              <Title>Payment successful</Title>
+              <Text style={styles.meta}>Verified by Learn Wise. Your subscription is active.</Text>
+            </View>
+            <Card style={{ gap: 10 }}>
+              {rows.map(([k, v]) =>
+                STACKED.has(k) ? (
+                  <View key={k} style={{ gap: 2 }}>
+                    <Text style={styles.label}>{k}</Text>
+                    <Text style={styles.idValue} selectable>
+                      {v}
+                    </Text>
+                  </View>
+                ) : (
+                  <View key={k} style={styles.row}>
+                    <Text style={styles.label}>{k}</Text>
+                    <Text
+                      style={[styles.value, k === "Total paid" && styles.total]}
+                      selectable
+                    >
+                      {v}
+                    </Text>
+                  </View>
+                )
+              )}
+            </Card>
+            <SoftButton label="Share receipt" onPress={() => void share()} />
+          </>
+        ) : null}
+        <PrimaryButton
+          label={isStudent ? "Go to Home" : "Go to parent dashboard"}
+          onPress={() => router.replace(isStudent ? "/(tabs)/home" : "/parent")}
+        />
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
+  roleLoading: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.bg,
+  },
   content: { padding: 20, gap: 12, paddingBottom: 40 },
   hero: { alignItems: "center", gap: 6, paddingVertical: 8 },
   meta: { color: colors.textMuted, textAlign: "center" },

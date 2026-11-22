@@ -18,6 +18,7 @@ import {
   type TvCategory,
   type TvMe,
 } from "./tv-api";
+import { gradeTheme } from "../services/grade-theme";
 import { TvBackground, TvButton, tvColors, useTvScale } from "./ui";
 
 type Screen =
@@ -152,6 +153,11 @@ export function TvRoot() {
 
   const childName = me?.child.displayName ?? "";
   const daily = me?.summary?.daily;
+  const theme = gradeTheme(me?.child.levelCode);
+  // Grade 1 keeps the default TV sky; Grades 2–4 use grade-theme banner colors.
+  const themeGradient = theme
+    ? ([theme.bannerColor, theme.accentSoft, "#E0F2FE", "#FFFFFF"] as const)
+    : undefined;
   const lead = { fontSize: s(22), fontWeight: "800" as const, color: tvColors.ink, textAlign: "center" as const };
   const errorText = error ? (
     <Text style={{ fontSize: s(18), fontWeight: "800", color: tvColors.orange }}>{error}</Text>
@@ -160,7 +166,7 @@ export function TvRoot() {
   return (
     <View style={{ flex: 1 }}>
       <StatusBar hidden />
-      <TvBackground>
+      <TvBackground colors={themeGradient}>
         {offline ? (
           <View style={{ backgroundColor: "#C2410C", paddingVertical: s(8), alignItems: "center" }}>
             <Text style={{ color: "#fff", fontSize: s(18), fontWeight: "900" }}>

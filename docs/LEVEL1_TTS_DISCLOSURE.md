@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-18  
 **Mode:** Documentation only (no code or content changes)  
-**Status of gate:** Wording ready — **client sign-off pending**
+**Status of gate:** Product decision **ACCEPTED** 2026-11-21 — Android `expo-speech` is the approved Grade 1 Listen voice (no paid AI / no 750 MP3 library for this release). Parent-facing disclosure wording below remains recommended for store/FAQ.
 
 ---
 
@@ -95,7 +95,7 @@ This section is for the **client** to complete. The engineering team does **not*
 | Signature / written approval | |
 | Outcome | ☐ Approved · ☐ Approved with edits · ☐ Rejected |
 
-**Status:** **BLOCKED** — awaiting human client sign-off. No approval is claimed on the client’s behalf.
+**Status:** Product owner accepted Android TTS as Grade 1 voice (2026-11-21, D-L1-001 **ACCEPTED**). Formal store/FAQ copy sign-off of §3 wording may still be recorded here when marketing reviews the text.
 
 ---
 

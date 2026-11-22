@@ -108,6 +108,9 @@ export function PrimaryButton({
     <Pressable
       onPress={onPress}
       disabled={disabled || loading}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: Boolean(disabled || loading), busy: Boolean(loading) }}
       style={({ pressed }) => [
         styles.primaryBtn,
         { backgroundColor: color, opacity: disabled ? 0.45 : pressed ? 0.75 : 1 },
@@ -116,7 +119,9 @@ export function PrimaryButton({
       {loading ? (
         <ActivityIndicator color="#fff" />
       ) : (
-        <Text style={styles.primaryBtnText}>{label}</Text>
+        <Text style={styles.primaryBtnText} maxFontSizeMultiplier={1.35}>
+          {label}
+        </Text>
       )}
     </Pressable>
   );
@@ -134,9 +139,15 @@ export function SoftButton({
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: active }}
       style={[styles.softBtn, active && styles.softBtnActive]}
     >
-      <Text style={[styles.softBtnText, active && styles.softBtnTextActive]}>
+      <Text
+        style={[styles.softBtnText, active && styles.softBtnTextActive]}
+        maxFontSizeMultiplier={1.35}
+      >
         {label}
       </Text>
     </Pressable>
@@ -144,16 +155,21 @@ export function SoftButton({
 }
 
 export function Field(props: TextInputProps & { label: string }) {
-  const { label, style, editable = true, ...rest } = props;
+  const { label, style, editable = true, accessibilityLabel, ...rest } = props;
   const locked = editable === false;
   return (
     <View style={{ gap: 8 }}>
-      <Text style={styles.fieldLabel}>{label}</Text>
+      <Text style={styles.fieldLabel} maxFontSizeMultiplier={1.35}>
+        {label}
+      </Text>
       <TextInput
         {...rest}
+        accessibilityLabel={accessibilityLabel ?? label}
+        accessibilityState={{ disabled: locked }}
         placeholderTextColor="#A1A1AA"
         editable={!locked}
         selectTextOnFocus={!locked}
+        maxFontSizeMultiplier={1.35}
         style={[styles.input, locked && styles.inputLocked, style]}
       />
     </View>

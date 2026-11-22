@@ -497,7 +497,11 @@ describe.skipIf(!hasDb)("Dual payment — Google Play Billing + Razorpay website
 
     // Two children share the included seats; a third waits.
     const mk = async (name: string) => {
-      const res = await request(app).post("/api/children").set("Authorization", `Bearer ${gp.token}`).send({ displayName: name, birthDate: "15/03/2021" });
+      // createChildSchema requires level or levelId (same as addChild helper above).
+      const res = await request(app)
+        .post("/api/children")
+        .set("Authorization", `Bearer ${gp.token}`)
+        .send({ displayName: name, birthDate: "15/03/2021", level: "LEVEL_1" });
       expect(res.status).toBe(201);
       return res.body.data as { id: string; hasLearningSeat: boolean };
     };

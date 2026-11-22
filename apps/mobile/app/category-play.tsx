@@ -10,6 +10,7 @@ import { apiRequest } from "../services/api";
 import { startActivity, useActivities, type ActivityState } from "../services/activities";
 import { ROLE_SETS } from "../services/auth-errors";
 import { displayEmoji } from "../services/emoji";
+import { getUser } from "../services/secure";
 import { colors, radii, shadow } from "../theme";
 
 type CategoryProgress = {
@@ -40,11 +41,22 @@ export default function CategoryPlayScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      void apiRequest<CategoryProgress>(
-        `/learning/progress/${encodeURIComponent(childId)}/categories/${encodeURIComponent(categoryId)}`
-      )
-        .then(setProgress)
-        .catch(() => setProgress(null));
+      void (async () => {
+        // Category progress read is Parent/User-only — skip for Student JWT.
+        const user = await getUser<{ role?: string }>();
+        if (user?.role === "STUDENT") {
+          setProgress(null);
+          return;
+        }
+        try {
+          const p = await apiRequest<CategoryProgress>(
+            `/learning/progress/${encodeURIComponent(childId)}/categories/${encodeURIComponent(categoryId)}`
+          );
+          setProgress(p);
+        } catch {
+          setProgress(null);
+        }
+      })();
     }, [childId, categoryId])
   );
 

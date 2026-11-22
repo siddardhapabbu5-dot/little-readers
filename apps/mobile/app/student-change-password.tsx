@@ -12,8 +12,31 @@ import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardAwareScroll } from "../components/keyboard";
 import { apiRequest, ApiError } from "../services/api";
-import { clearSession } from "../services/secure";
+import { loginHrefFromIntent } from "../services/login-intent";
+import {
+  clearSession,
+  getUser,
+  saveLastLoginMode,
+  saveLoginIntent,
+} from "../services/secure";
 import { colors, radii } from "../theme";
+
+/** After forced change, always return to Student ID login (never Parent default). */
+async function goToStudentLogin(
+  router: ReturnType<typeof useRouter>,
+  studentLoginId?: string
+) {
+  const id = studentLoginId?.trim();
+  const intent = {
+    mode: "student" as const,
+    studentLoginId: id || undefined,
+    passwordUpdated: true,
+  };
+  // Persist before navigation — AuthGate / unauthorized handler may race to bare /login.
+  await saveLoginIntent(intent);
+  await saveLastLoginMode("student");
+  router.replace(loginHrefFromIntent(intent) as never);
+}
 
 /**
  * First-login / forced password change for Admin-issued Student credentials.
@@ -30,6 +53,7 @@ export default function StudentChangePasswordScreen() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [savedStudentLoginId, setSavedStudentLoginId] = useState("");
 
   async function onSubmit() {
     if (loading) return;
@@ -44,12 +68,26 @@ export default function StudentChangePasswordScreen() {
     }
     setLoading(true);
     try {
+      // Capture Student ID before session wipe (stored as user.email for STUDENT).
+      const cached = await getUser<{ email?: string; role?: string }>();
+      const studentLoginId =
+        cached?.role === "STUDENT" ? String(cached.email ?? "").trim() : "";
+      // DEF-02: stamp Student intent BEFORE the API call — change-password revokes
+      // sessions and can race AuthGate/unauthorized to bare /login.
+      await saveLoginIntent({
+        mode: "student",
+        studentLoginId: studentLoginId || undefined,
+        passwordUpdated: true,
+      });
+      await saveLastLoginMode("student");
       await apiRequest<{ ok: boolean }>("/student/auth/change-password", {
         method: "POST",
         body: { currentPassword, newPassword, confirmPassword },
       });
       await clearSession();
+      setSavedStudentLoginId(studentLoginId);
       setDone(true);
+      await goToStudentLogin(router, studentLoginId);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not change password.");
     } finally {
@@ -71,7 +109,7 @@ export default function StudentChangePasswordScreen() {
           {done ? (
             <Pressable
               style={styles.cta}
-              onPress={() => router.replace("/login" as never)}
+              onPress={() => void goToStudentLogin(router, savedStudentLoginId)}
             >
               <Text style={styles.ctaText}>Go to Student Login</Text>
             </Pressable>

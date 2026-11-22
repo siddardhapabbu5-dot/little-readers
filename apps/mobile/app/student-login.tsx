@@ -54,6 +54,8 @@ export default function StudentLoginScreen() {
           displayName: string;
           studentLoginId: string;
           mustChangePassword: boolean;
+          levelId?: string | null;
+          hasLearningSeat?: boolean;
         };
       }>("/student/auth/login", {
         method: "POST",
@@ -75,16 +77,19 @@ export default function StudentLoginScreen() {
         name: data.student.displayName,
         role: "STUDENT",
       } as never);
+      const seated = data.student.hasLearningSeat ?? false;
       await saveActiveChild({
         id: data.student.childId,
         displayName: data.student.displayName,
         birthYear: 2000,
         level: "LEVEL_1",
-        levelId: null,
-        hasLearningSeat: false,
+        levelId: data.student.levelId ?? null,
+        hasLearningSeat: seated,
       });
       if (data.student.mustChangePassword) {
         router.replace("/student-change-password" as never);
+      } else if (!seated) {
+        router.replace("/subscription" as never);
       } else {
         router.replace("/(tabs)/home" as never);
       }

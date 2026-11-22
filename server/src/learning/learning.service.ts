@@ -24,6 +24,10 @@ import { assertActivityModeEnabled } from "./activity-settings.js";
 import { issueCertificateIfMastered } from "./certificates.js";
 import { awardSessionPoints } from "../challenges/challenges.service.js";
 import { MIX_MODES, type MixMode } from "@little-readers/shared";
+import {
+  calculateAttemptPoints,
+  evaluateAttemptCorrectness,
+} from "./attempt-scoring.js";
 
 /**
  * Grade a lesson belongs to: its level, else its category's level, else (unscoped lessons)
@@ -1016,28 +1020,28 @@ export async function submitQuestionAttempt(
     };
   }
 
-  const points =
-    input.pointsAwarded ??
-    (input.isCorrect
-      ? input.usedClue
-        ? 5
-        : input.round === "LISTEN"
-          ? 10
-          : input.round === "LETTER"
-            ? 6
-            : input.round === "MATCHING" ||
-                input.round === "QUIZ" ||
-                input.round === "REVISION"
-              ? 8
-              : 8
-      : 0);
+  // T-SEC-07: ignore client isCorrect / pointsAwarded — grade from vocabulary row + answerGiven.
+  const isCorrect = evaluateAttemptCorrectness({
+    round: input.round,
+    word: {
+      id: word.id,
+      text: word.text,
+      firstLetter: word.firstLetter || word.text.charAt(0).toUpperCase(),
+    },
+    answerGiven: input.answerGiven,
+  });
+  const points = calculateAttemptPoints({
+    isCorrect,
+    round: input.round,
+    usedClue: input.usedClue,
+  });
 
   const attempt = await prisma.questionAttempt.create({
     data: {
       sessionId,
       wordId: input.wordId,
       round: input.round,
-      isCorrect: input.isCorrect,
+      isCorrect,
       answerGiven: input.answerGiven,
       usedClue: input.usedClue ?? false,
       pointsAwarded: points,
@@ -1048,24 +1052,24 @@ export async function submitQuestionAttempt(
     where: { id: sessionId },
     data: {
       points: { increment: points },
-      listenScore: { increment: input.round === "LISTEN" && input.isCorrect ? 1 : 0 },
+      listenScore: { increment: input.round === "LISTEN" && isCorrect ? 1 : 0 },
       spellScore: {
         increment:
-          (input.round === "SPELL" || input.round === "LETTER") && input.isCorrect
+          (input.round === "SPELL" || input.round === "LETTER") && isCorrect
             ? 1
             : 0,
       },
       listenCorrect: {
-        increment: input.round === "LISTEN" && input.isCorrect ? 1 : 0,
+        increment: input.round === "LISTEN" && isCorrect ? 1 : 0,
       },
       spellCorrect: {
         increment:
-          (input.round === "SPELL" || input.round === "LETTER") && input.isCorrect
+          (input.round === "SPELL" || input.round === "LETTER") && isCorrect
             ? 1
             : 0,
       },
       wordsLearned: {
-        increment: input.isCorrect && input.round === "LISTEN" ? 1 : 0,
+        increment: isCorrect && input.round === "LISTEN" ? 1 : 0,
       },
     },
   });
@@ -1073,7 +1077,7 @@ export async function submitQuestionAttempt(
   return {
     attemptId: attempt.id,
     pointsAwarded: points,
-    isCorrect: input.isCorrect,
+    isCorrect,
     duplicate: false,
   };
 }

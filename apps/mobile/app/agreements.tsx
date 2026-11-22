@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Linking,
@@ -19,7 +19,7 @@ import { API_URL, apiRequest, ApiError } from "../services/api";
 import { ROLE_SETS } from "../services/auth-errors";
 import { openCashfreeCheckout } from "../services/cashfree";
 import { CheckoutCancelled, openRazorpayCheckout } from "../services/razorpay";
-import { getUser } from "../services/secure";
+import { getActiveChild, getUser, saveActiveChild } from "../services/secure";
 import { colors, radii } from "../theme";
 
 type AgreementDoc = {
@@ -65,6 +65,44 @@ function formatWhen(value: string | null) {
 }
 
 export default function AgreementsScreen() {
+  const [role, setRole] = useState<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    let alive = true;
+    void getUser<{ role: string }>().then((u) => {
+      if (alive) setRole(u?.role ?? null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  if (role === undefined) {
+    return (
+      <View style={styles.roleLoading}>
+        <ActivityIndicator color={colors.primary} size="large" />
+      </View>
+    );
+  }
+
+  if (role === "STUDENT") {
+    return (
+      <AuthGate roles={ROLE_SETS.parentOrStudentBilling}>
+        <AgreementsCheckout isStudent />
+      </AuthGate>
+    );
+  }
+
+  return (
+    <AuthGate roles={ROLE_SETS.parentFamily}>
+      <RequireParentGate>
+        <AgreementsCheckout isStudent={false} />
+      </RequireParentGate>
+    </AuthGate>
+  );
+}
+
+function AgreementsCheckout({ isStudent }: { isStudent: boolean }) {
   const params = useLocalSearchParams<{ planId?: string; childId?: string; store?: string; region?: string }>();
   // Razorpay / Cashfree run only on the website; Android sells through Google Play Billing
   // (Play payments policy) and the iPhone app has no purchase path.
@@ -84,9 +122,42 @@ export default function AgreementsScreen() {
   const [needPhone, setNeedPhone] = useState(false);
   const [phone, setPhone] = useState("");
 
+  const agreementsBase = isStudent ? "/student/payments/agreements" : "/agreements";
+  const paymentsBase = isStudent ? "/student/payments" : "/payments";
+  const homeAfterDone = isStudent ? "/(tabs)/home" : "/parent";
+
+  async function refreshStudentSeat() {
+    if (!isStudent) return;
+    try {
+      const access = await apiRequest<{
+        childId: string;
+        displayName: string;
+        hasLearningSeat: boolean;
+        level?: { id: string; code: string } | null;
+      }>("/student/payments/access");
+      const prev = await getActiveChild<{
+        id: string;
+        displayName: string;
+        birthYear: number;
+        level: string;
+        levelId?: string | null;
+      }>();
+      await saveActiveChild({
+        id: access.childId,
+        displayName: access.displayName,
+        birthYear: prev?.birthYear ?? 2000,
+        level: access.level?.code ?? prev?.level ?? "LEVEL_1",
+        levelId: access.level?.id ?? prev?.levelId ?? null,
+        hasLearningSeat: access.hasLearningSeat,
+      });
+    } catch {
+      // Receipt / Home will re-check access.
+    }
+  }
+
   const load = useCallback(async () => {
     try {
-      const s = await apiRequest<AgreementStatus>("/agreements");
+      const s = await apiRequest<AgreementStatus>(agreementsBase);
       setStatus(s);
       setChecked({});
       setMarketing(false);
@@ -96,11 +167,11 @@ export default function AgreementsScreen() {
     }
     if (planId) {
       const catalog = await apiRequest<{ keyId: string | null; gateways?: Gateways }>(
-        `/payments/plans?region=${region}`
+        `${paymentsBase}/plans?region=${region}`
       ).catch(() => null);
       if (catalog) setGateways(catalog.gateways ?? { razorpay: Boolean(catalog.keyId), cashfree: false });
     }
-  }, [planId, region]);
+  }, [agreementsBase, paymentsBase, planId, region]);
 
   async function payWithCashfree() {
     if (!planId) return;
@@ -108,7 +179,7 @@ export default function AgreementsScreen() {
     setError(null);
     setNotice(null);
     try {
-      const order = await apiRequest<CashfreeOrder>("/payments/cashfree/orders", {
+      const order = await apiRequest<CashfreeOrder>(`${paymentsBase}/cashfree/orders`, {
         method: "POST",
         body: JSON.stringify({
           planId,
@@ -126,14 +197,21 @@ export default function AgreementsScreen() {
       });
       if (redirected) return;
       // Whatever the window reported, only Cashfree's own record (checked by the server) grants access.
-      const verified = await apiRequest<{ processing?: boolean; message?: string }>("/payments/cashfree/verify", {
-        method: "POST",
-        body: JSON.stringify({ orderId: order.orderId }),
-      });
+      const verified = await apiRequest<{ processing?: boolean; message?: string }>(
+        `${paymentsBase}/cashfree/verify`,
+        {
+          method: "POST",
+          body: JSON.stringify({ orderId: order.orderId }),
+        }
+      );
       if (verified?.processing) {
-        setNotice(verified.message ?? "Your payment is being confirmed. Access starts automatically once it completes.");
+        setNotice(
+          verified.message ??
+            "Your payment is being confirmed. Access starts automatically once it completes."
+        );
         return;
       }
+      await refreshStudentSeat();
       router.replace(`/receipt/${order.paymentId}`);
     } catch (err) {
       if (err instanceof ApiError && err.code === "PHONE_REQUIRED") {
@@ -165,7 +243,7 @@ export default function AgreementsScreen() {
     if (!doc.current) return;
     try {
       const link = await apiRequest<{ path: string }>(
-        `/agreements/versions/${doc.current.id}/link`,
+        `${agreementsBase}/versions/${doc.current.id}/link`,
         { method: "POST" }
       );
       const url = `${API_URL}${link.path}`;
@@ -178,7 +256,7 @@ export default function AgreementsScreen() {
 
   async function pay() {
     if (!planId) {
-      router.replace("/parent");
+      router.replace(homeAfterDone as never);
       return;
     }
     setPaying(true);
@@ -186,7 +264,7 @@ export default function AgreementsScreen() {
     setNotice(null);
     let order: Order | null = null;
     try {
-      order = await apiRequest<Order>("/payments/orders", {
+      order = await apiRequest<Order>(`${paymentsBase}/orders`, {
         method: "POST",
         body: JSON.stringify({ planId, childId, region }),
       });
@@ -202,18 +280,25 @@ export default function AgreementsScreen() {
         name: user?.name,
         themeColor: colors.primary,
       });
-      const verified = await apiRequest<{ processing?: boolean; message?: string }>("/payments/verify", {
-        method: "POST",
-        body: JSON.stringify(result),
-      });
+      const verified = await apiRequest<{ processing?: boolean; message?: string }>(
+        `${paymentsBase}/verify`,
+        {
+          method: "POST",
+          body: JSON.stringify(result),
+        }
+      );
       if (verified?.processing) {
-        setNotice(verified.message ?? "Your payment is being confirmed. Access starts automatically once it completes.");
+        setNotice(
+          verified.message ??
+            "Your payment is being confirmed. Access starts automatically once it completes."
+        );
         return;
       }
+      await refreshStudentSeat();
       router.replace(`/receipt/${order.paymentId}`);
     } catch (err) {
       if (err instanceof CheckoutCancelled && order) {
-        await apiRequest("/payments/cancel", {
+        await apiRequest(`${paymentsBase}/cancel`, {
           method: "POST",
           body: JSON.stringify({ orderId: order.orderId }),
         }).catch(() => undefined);
@@ -233,7 +318,7 @@ export default function AgreementsScreen() {
     setBusy(true);
     setError(null);
     try {
-      const next = await apiRequest<AgreementStatus>("/agreements/accept", {
+      const next = await apiRequest<AgreementStatus>(`${agreementsBase}/accept`, {
         method: "POST",
         body: JSON.stringify({
           versionIds: status.documents.map((d) => d.current!.id),
@@ -242,10 +327,10 @@ export default function AgreementsScreen() {
       });
       setStatus(next);
       setChecked({});
-      // With two gateways the parent picks one on the accepted card below.
+      // With two gateways the parent/student picks one on the accepted card below.
       if (planId && !(gateways.razorpay && gateways.cashfree)) {
         await (gateways.cashfree && !gateways.razorpay ? payWithCashfree() : pay());
-      } else if (storeFlow) router.replace("/subscription");
+      } else if (storeFlow || isStudent) router.replace("/subscription");
       else router.replace("/parent");
     } catch (err) {
       if (err instanceof ApiError && err.code === "AGREEMENTS_OUTDATED") await load();
@@ -260,140 +345,136 @@ export default function AgreementsScreen() {
   const alreadyAccepted = Boolean(status?.allAccepted);
 
   return (
-    <AuthGate roles={ROLE_SETS.parentFamily}>
-      <RequireParentGate>
-        <SafeAreaView style={styles.safe}>
-          <KeyboardScroll contentContainerStyle={styles.content}>
-            <SoftButton label="← Back" onPress={() => !paying && router.back()} />
-            <RegistrationSteps step={paying ? 7 : 6} />
-            <Title>Learn Wise – Agreements</Title>
+    <SafeAreaView style={styles.safe}>
+      <KeyboardScroll contentContainerStyle={styles.content}>
+        <SoftButton label="← Back" onPress={() => !paying && router.back()} />
+        {!isStudent ? <RegistrationSteps step={paying ? 7 : 6} /> : null}
+        <Title>Learn Wise – Agreements</Title>
+        <Text style={styles.meta}>
+          Please read each document and tick every box to continue.
+        </Text>
+        <ErrorText>{error}</ErrorText>
+        {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+
+        {!status ? <ActivityIndicator color={colors.primary} /> : null}
+
+        {status && !status.allPublished ? (
+          <Card>
             <Text style={styles.meta}>
-              Please read each document and tick every box to continue.
+              Learn Wise is still publishing its agreements. Please try again later.
             </Text>
-            <ErrorText>{error}</ErrorText>
-            {notice ? <Text style={styles.notice}>{notice}</Text> : null}
+          </Card>
+        ) : null}
 
-            {!status ? <ActivityIndicator color={colors.primary} /> : null}
-
-            {status && !status.allPublished ? (
-              <Card>
-                <Text style={styles.meta}>
-                  Learn Wise is still publishing its agreements. Please try again later.
-                </Text>
-              </Card>
-            ) : null}
-
-            {status?.allPublished && alreadyAccepted ? (
-              <Card style={{ gap: 10 }}>
-                <Text style={styles.section}>You've accepted the current agreements</Text>
-                {docs.map((d) => (
-                  <View key={d.type} style={styles.acceptedRow}>
-                    <Ionicons name="checkmark-circle" size={20} color={colors.success} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.docTitle}>{d.title}</Text>
-                      <Text style={styles.small}>
-                        v{d.acceptedVersion} · accepted {formatWhen(d.acceptedAt)}
-                      </Text>
-                    </View>
-                    <SoftButton label="View" onPress={() => void view(d)} />
-                  </View>
-                ))}
-                {planId ? (
-                  <View style={{ gap: 8 }}>
-                    {needPhone ? (
-                      <Field
-                        label="Mobile number for Cashfree"
-                        value={phone}
-                        onChangeText={setPhone}
-                        keyboardType="phone-pad"
-                        maxLength={region === "PH" ? 14 : 13}
-                        placeholder={region === "PH" ? "09XXXXXXXXX" : "10-digit mobile"}
-                      />
-                    ) : null}
-                    {gateways.razorpay && gateways.cashfree ? (
-                      <>
-                        <PrimaryButton label="Pay with Razorpay" onPress={() => void pay()} loading={paying} />
-                        <PrimaryButton
-                          label={
-                            region === "PH"
-                              ? "Pay with Cashfree (cards)"
-                              : "Pay with Cashfree (UPI, cards, net banking)"
-                          }
-                          onPress={() => void payWithCashfree()}
-                          loading={paying}
-                        />
-                      </>
-                    ) : (
-                      <PrimaryButton
-                        label="Continue to payment"
-                        onPress={() => void (gateways.cashfree && !gateways.razorpay ? payWithCashfree() : pay())}
-                        loading={paying}
-                      />
-                    )}
-                  </View>
-                ) : storeFlow ? (
-                  <PrimaryButton label="Back to subscription" onPress={() => router.replace("/subscription")} />
+        {status?.allPublished && alreadyAccepted ? (
+          <Card style={{ gap: 10 }}>
+            <Text style={styles.section}>You've accepted the current agreements</Text>
+            {docs.map((d) => (
+              <View key={d.type} style={styles.acceptedRow}>
+                <Ionicons name="checkmark-circle" size={20} color={colors.success} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.docTitle}>{d.title}</Text>
+                  <Text style={styles.small}>
+                    v{d.acceptedVersion} · accepted {formatWhen(d.acceptedAt)}
+                  </Text>
+                </View>
+                <SoftButton label="View" onPress={() => void view(d)} />
+              </View>
+            ))}
+            {planId ? (
+              <View style={{ gap: 8 }}>
+                {needPhone ? (
+                  <Field
+                    label="Mobile number for Cashfree"
+                    value={phone}
+                    onChangeText={setPhone}
+                    keyboardType="phone-pad"
+                    maxLength={region === "PH" ? 14 : 13}
+                    placeholder={region === "PH" ? "09XXXXXXXXX" : "10-digit mobile"}
+                  />
+                ) : null}
+                {gateways.razorpay && gateways.cashfree ? (
+                  <>
+                    <PrimaryButton label="Pay with Razorpay" onPress={() => void pay()} loading={paying} />
+                    <PrimaryButton
+                      label={
+                        region === "PH"
+                          ? "Pay with Cashfree (cards)"
+                          : "Pay with Cashfree (UPI, cards, net banking)"
+                      }
+                      onPress={() => void payWithCashfree()}
+                      loading={paying}
+                    />
+                  </>
                 ) : (
-                  <PrimaryButton label="Done" onPress={() => router.replace("/parent")} />
+                  <PrimaryButton
+                    label="Continue to payment"
+                    onPress={() => void (gateways.cashfree && !gateways.razorpay ? payWithCashfree() : pay())}
+                    loading={paying}
+                  />
                 )}
-              </Card>
-            ) : null}
+              </View>
+            ) : storeFlow || isStudent ? (
+              <PrimaryButton label="Back to subscription" onPress={() => router.replace("/subscription")} />
+            ) : (
+              <PrimaryButton label="Done" onPress={() => router.replace("/parent")} />
+            )}
+          </Card>
+        ) : null}
 
-            {status?.allPublished && !alreadyAccepted ? (
-              <>
-                {docs.map((d) => {
-                  const on = Boolean(checked[d.type]);
-                  return (
-                    <Card key={d.type} style={{ gap: 10 }}>
-                      <View style={styles.docHead}>
-                        <Text style={[styles.docTitle, { flex: 1 }]}>{d.title}</Text>
-                        <Text style={styles.small}>v{d.current?.version}</Text>
-                      </View>
-                      {d.acceptedVersion && !d.accepted ? (
-                        <Text style={styles.updated}>
-                          Updated since you accepted v{d.acceptedVersion}
-                        </Text>
-                      ) : null}
-                      <SoftButton label="View document" onPress={() => void view(d)} />
-                      <Checkbox
-                        checked={on}
-                        label={d.statement}
-                        onPress={() => setChecked((c) => ({ ...c, [d.type]: !c[d.type] }))}
-                      />
-                    </Card>
-                  );
-                })}
-
-                <Card style={{ gap: 8 }}>
-                  <Text style={styles.small}>Optional</Text>
+        {status?.allPublished && !alreadyAccepted ? (
+          <>
+            {docs.map((d) => {
+              const on = Boolean(checked[d.type]);
+              return (
+                <Card key={d.type} style={{ gap: 10 }}>
+                  <View style={styles.docHead}>
+                    <Text style={[styles.docTitle, { flex: 1 }]}>{d.title}</Text>
+                    <Text style={styles.small}>v{d.current?.version}</Text>
+                  </View>
+                  {d.acceptedVersion && !d.accepted ? (
+                    <Text style={styles.updated}>
+                      Updated since you accepted v{d.acceptedVersion}
+                    </Text>
+                  ) : null}
+                  <SoftButton label="View document" onPress={() => void view(d)} />
                   <Checkbox
-                    checked={marketing}
-                    label="Send me Learn Wise news, tips and offers by email. (You can still subscribe without this.)"
-                    onPress={() => setMarketing((m) => !m)}
+                    checked={on}
+                    label={d.statement}
+                    onPress={() => setChecked((c) => ({ ...c, [d.type]: !c[d.type] }))}
                   />
                 </Card>
+              );
+            })}
 
-                <Text style={styles.small}>
-                  We save the date, time and version of each document you accept for future
-                  verification.
-                </Text>
-                <PrimaryButton
-                  label="Accept & Continue"
-                  onPress={() => void acceptAndContinue()}
-                  loading={busy || paying}
-                  disabled={!allTicked}
-                />
-                {!allTicked ? (
-                  <Text style={[styles.small, { textAlign: "center" }]}>
-                    Tick all four agreements to continue.
-                  </Text>
-                ) : null}
-              </>
+            <Card style={{ gap: 8 }}>
+              <Text style={styles.small}>Optional</Text>
+              <Checkbox
+                checked={marketing}
+                label="Send me Learn Wise news, tips and offers by email. (You can still subscribe without this.)"
+                onPress={() => setMarketing((m) => !m)}
+              />
+            </Card>
+
+            <Text style={styles.small}>
+              We save the date, time and version of each document you accept for future
+              verification.
+            </Text>
+            <PrimaryButton
+              label="Accept & Continue"
+              onPress={() => void acceptAndContinue()}
+              loading={busy || paying}
+              disabled={!allTicked}
+            />
+            {!allTicked ? (
+              <Text style={[styles.small, { textAlign: "center" }]}>
+                Tick all four agreements to continue.
+              </Text>
             ) : null}
-          </KeyboardScroll>
-        </SafeAreaView>
-      </RequireParentGate>
-    </AuthGate>
+          </>
+        ) : null}
+      </KeyboardScroll>
+    </SafeAreaView>
   );
 }
 
@@ -426,6 +507,12 @@ function Checkbox({
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
+  roleLoading: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.bg,
+  },
   content: { padding: 20, gap: 12, paddingBottom: 40 },
   meta: { color: colors.textMuted, lineHeight: 20 },
   small: { color: colors.textMuted, fontSize: 12, lineHeight: 17 },

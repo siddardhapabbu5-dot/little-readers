@@ -3,11 +3,13 @@ import { ActivityIndicator, View } from "react-native";
 import { Redirect } from "expo-router";
 import { apiRequest, ApiError } from "../services/api";
 import { routeForRole } from "../services/auth-errors";
+import { resolveLoginHrefAfterSessionClear } from "../services/login-intent";
 import {
   clearSession,
   ensureClientFreshStart,
   getToken,
   getUser,
+  saveLoginIntent,
   saveUser,
 } from "../services/secure";
 import { colors } from "../theme";
@@ -24,7 +26,7 @@ export default function Index() {
       const token = await getToken();
       const cached = await getUser<AuthUser>();
       if (!token || !cached) {
-        setHref("/login");
+        setHref(String(await resolveLoginHrefAfterSessionClear(cached?.role)));
         setReady(true);
         return;
       }
@@ -51,8 +53,15 @@ export default function Index() {
         }
       } catch (err) {
         if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          if (cached.role === "STUDENT") {
+            await saveLoginIntent({
+              mode: "student",
+              studentLoginId: cached.email?.trim() || undefined,
+            });
+          }
+          const loginHref = await resolveLoginHrefAfterSessionClear(cached.role);
           await clearSession();
-          setHref("/login");
+          setHref(String(loginHref));
         } else {
           // Offline / transient: use last verified cached role.
           setHref(routeForRole(cached.role));

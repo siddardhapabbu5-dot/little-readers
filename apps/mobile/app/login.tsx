@@ -12,7 +12,7 @@ import {
   type TextInput as TextInputType,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardAwareScroll } from "../components/keyboard";
 import { apiRequest, LOGIN_REQUEST_TIMEOUT_MS } from "../services/api";
@@ -24,10 +24,13 @@ import {
   shouldBindParentDeviceSession,
 } from "../services/auth-errors";
 import {
+  consumeLoginIntent,
   consumeSessionRevokedMessage,
+  getLastLoginMode,
   getOrCreateInstallationId,
   hasPendingTvCode,
   saveActiveChild,
+  saveLastLoginMode,
   saveRefreshToken,
   saveToken,
   saveUser,
@@ -38,6 +41,14 @@ const HERO = require("../assets/login-siwi-hero.jpg");
 
 /** Architecture B: Student ID + Parent email + Admin email. */
 type LoginMode = "student" | "parent" | "admin";
+
+function parseLoginMode(raw: unknown): LoginMode | null {
+  const v = String(raw ?? "")
+    .trim()
+    .toLowerCase();
+  if (v === "student" || v === "parent" || v === "admin") return v;
+  return null;
+}
 
 type AuthUserPayload = { id: string; name: string; email: string; role: string };
 type AuthTokens = { accessToken: string; refreshToken?: string };
@@ -51,12 +62,20 @@ const FEATURES = [
 
 export default function LoginScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{
+    mode?: string | string[];
+    studentLoginId?: string | string[];
+    passwordUpdated?: string | string[];
+  }>();
   const insets = useSafeAreaInsets();
   const { height: winH } = useWindowDimensions();
   const passwordRef = useRef<TextInputType>(null);
   const loginRequestIdRef = useRef(0);
 
-  /** Photo-2 is Parent email-first; keep Student/Admin tabs for Architecture B. */
+  /**
+   * Default Parent (family design). Deep links / post–password-change pass
+   * `?mode=student` so Students are not dropped on the email Parent form.
+   */
   const [mode, setMode] = useState<LoginMode>("parent");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -72,6 +91,44 @@ export default function LoginScreen() {
       if (msg) setInfo(msg);
     });
   }, []);
+
+  useEffect(() => {
+    void (async () => {
+      // Priority: URL → one-shot intent → durable last-login mode (DEF-02 / cold start).
+      const intent = await consumeLoginIntent();
+      const lastMode = await getLastLoginMode();
+      const modeParam =
+        parseLoginMode(Array.isArray(params.mode) ? params.mode[0] : params.mode) ??
+        (intent?.mode === "student" || intent?.mode === "parent" || intent?.mode === "admin"
+          ? intent.mode
+          : null) ??
+        lastMode;
+      const sidRaw = Array.isArray(params.studentLoginId)
+        ? params.studentLoginId[0]
+        : params.studentLoginId;
+      const sid = String(sidRaw ?? intent?.studentLoginId ?? "").trim();
+      const updatedRaw = Array.isArray(params.passwordUpdated)
+        ? params.passwordUpdated[0]
+        : params.passwordUpdated;
+      const passwordUpdated =
+        String(updatedRaw ?? "") === "1" ||
+        String(updatedRaw ?? "").toLowerCase() === "true" ||
+        intent?.passwordUpdated === true;
+
+      if (modeParam) setMode(modeParam);
+      if (sid) {
+        setStudentLoginId(sid);
+        setMode("student");
+        setEmail("");
+      }
+      if (passwordUpdated) {
+        setMode("student");
+        await saveLastLoginMode("student");
+        setInfo("Password updated. Log in with your Student ID and new password.");
+        setPassword("");
+      }
+    })();
+  }, [params.mode, params.studentLoginId, params.passwordUpdated]);
 
   function clearMessages() {
     setError(null);
@@ -91,6 +148,7 @@ export default function LoginScreen() {
     } else {
       setStudentLoginId("");
     }
+    void saveLastLoginMode(next);
   }
 
   async function persistSession(user: AuthUserPayload, tokens: AuthTokens) {
@@ -141,6 +199,7 @@ export default function LoginScreen() {
         setError("Parent login is for Parent accounts only. Use Student or Admin if that is your role.");
         return;
       }
+      await saveLastLoginMode("parent");
       await persistSession(data.user, data.tokens);
       if (await hasPendingTvCode()) {
         router.replace("/tv-connect");
@@ -191,6 +250,7 @@ export default function LoginScreen() {
         setError("Admin login is for Admin accounts only.");
         return;
       }
+      await saveLastLoginMode("admin");
       await persistSession(data.user, data.tokens);
       router.replace(routeForRole(data.user.role) as never);
     } catch (err) {
@@ -240,6 +300,7 @@ export default function LoginScreen() {
         mobile: false,
       });
       if (loginRequestIdRef.current !== requestId) return;
+      await saveLastLoginMode("student");
       await saveToken(data.tokens.accessToken);
       if (data.tokens.refreshToken) await saveRefreshToken(data.tokens.refreshToken);
       await saveUser({
@@ -258,6 +319,8 @@ export default function LoginScreen() {
       });
       if (data.student.mustChangePassword) {
         router.replace("/student-change-password" as never);
+      } else if (!(data.student.hasLearningSeat ?? false)) {
+        router.replace("/subscription" as never);
       } else {
         router.replace("/(tabs)/home" as never);
       }

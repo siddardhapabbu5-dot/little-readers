@@ -108,6 +108,8 @@ export function KidsButton({
       onPress={onPress}
       disabled={disabled || loading}
       accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: Boolean(disabled || loading), busy: Boolean(loading) }}
       style={({ pressed }) => [
         styles.kidsBtnWrap,
         shadow.card,
@@ -119,7 +121,12 @@ export function KidsButton({
         {loading ? (
           <ActivityIndicator color={tone === "white" ? colors.primary : "#fff"} />
         ) : (
-          <Text style={[styles.kidsBtnText, tone === "white" && { color: colors.primaryDark }]}>{label}</Text>
+          <Text
+            style={[styles.kidsBtnText, tone === "white" && { color: colors.primaryDark }]}
+            maxFontSizeMultiplier={1.35}
+          >
+            {label}
+          </Text>
         )}
       </LinearGradient>
     </Pressable>

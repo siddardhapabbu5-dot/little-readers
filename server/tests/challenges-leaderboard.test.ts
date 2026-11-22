@@ -61,6 +61,7 @@ describe.skipIf(!hasDb)("Challenge World: points, leaderboards, friends, classro
       await asParent(request(app).post(`/api/learning/sessions/${sessionId}/attempts`)).send({
         wordId,
         round: "LISTEN",
+        answerGiven: wordId,
         isCorrect: true,
       });
     }

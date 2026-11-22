@@ -301,6 +301,23 @@ export async function changeStudentPassword(input: {
       },
     }),
   ]);
+
+  // Confirm the new hash is what login will check (never return success if write failed).
+  const fresh = await prisma.childStudentCredential.findUniqueOrThrow({
+    where: { id: credential.id },
+    select: { passwordHash: true, mustChangePassword: true },
+  });
+  const newOk = await verifyLoginPassword(input.newPassword, fresh.passwordHash);
+  const oldStillWorks =
+    input.currentPassword !== input.newPassword &&
+    (await verifyLoginPassword(input.currentPassword, fresh.passwordHash));
+  if (!newOk || oldStillWorks || fresh.mustChangePassword) {
+    throw new AppError(
+      "Password could not be saved. Please try again or ask Admin to reset.",
+      500,
+      { code: "STUDENT_PASSWORD_PERSIST_FAILED" }
+    );
+  }
 }
 
 /** Option A: email OTP send (purpose STUDENT_SELF_REGISTER). */

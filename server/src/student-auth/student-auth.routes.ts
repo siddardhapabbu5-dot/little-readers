@@ -24,6 +24,7 @@ import {
   selfRegisterStudent,
   sendStudentSelfRegisterOtp,
 } from "./student-auth.service.js";
+import { revokeAllStudentSessionsForChild } from "./student-session.service.js";
 import {
   adminCreateChildWithSharedEmailOtp,
   sendAdminSharedStudentCreateOtp,
@@ -176,6 +177,20 @@ studentAuthRouter.post(
         newPassword: req.body.newPassword,
       });
       res.status(200).json({ data: { ok: true, mustReLogin: true } });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+/** Explicit Student logout — revoke ACTIVE ChildStudentSession so the JWT cannot call protected APIs. */
+studentAuthRouter.post(
+  "/logout",
+  requireStudentAuth,
+  async (req: StudentAuthenticatedRequest, res, next) => {
+    try {
+      await revokeAllStudentSessionsForChild(req.student!.childId, "USER_LOGOUT");
+      res.status(200).json({ data: { ok: true } });
     } catch (error) {
       next(error);
     }

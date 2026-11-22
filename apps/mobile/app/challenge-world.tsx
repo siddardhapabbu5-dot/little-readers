@@ -9,7 +9,7 @@ import { art } from "../components/illustrations";
 import { AuthGate } from "../components/AuthGate";
 import { apiRequest, ApiError } from "../services/api";
 import { ROLE_SETS } from "../services/auth-errors";
-import { getActiveChild } from "../services/secure";
+import { getActiveChild, getUser } from "../services/secure";
 import {
   MEDALS,
   formatCountdown,
@@ -57,6 +57,15 @@ export default function ChallengeWorldScreen() {
     useCallback(() => {
       void (async () => {
         try {
+          const user = await getUser<{ role?: string }>();
+          // /challenges/* is Parent/User-only — Student JWT gets 401 (no useful data).
+          if (user?.role === "STUDENT") {
+            setError(
+              "Challenge World is managed from a Parent account. Keep learning to earn stars on Home and Rewards."
+            );
+            setOverview(null);
+            return;
+          }
           const active = await getActiveChild<{ id: string; displayName: string }>();
           if (!active) {
             setError("Choose a student on the Parent page first.");

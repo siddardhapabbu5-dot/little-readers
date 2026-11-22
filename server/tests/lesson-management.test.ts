@@ -229,9 +229,10 @@ describe.skipIf(!hasDb)("Admin lesson management", () => {
         wordId,
         round: "LISTEN",
         isCorrect: true,
-        answerGiven: "ok",
+        answerGiven: wordId,
       });
     expect(attempt1.status).toBe(201);
+    expect(attempt1.body.data.isCorrect).toBe(true);
     expect(attempt1.body.data.duplicate).toBe(false);
 
     const attempt2 = await request(app)
@@ -241,7 +242,7 @@ describe.skipIf(!hasDb)("Admin lesson management", () => {
         wordId,
         round: "LISTEN",
         isCorrect: true,
-        answerGiven: "ok",
+        answerGiven: wordId,
       });
     expect(attempt2.status).toBe(201);
     expect(attempt2.body.data.duplicate).toBe(true);

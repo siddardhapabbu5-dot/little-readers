@@ -176,33 +176,91 @@ function SubscriptionRoleRouter() {
   return <ParentFamilySubscriptionScreen />;
 }
 
-/** Read-only status + parent guidance. No /subscriptions/* or /payments/* calls. */
+/**
+ * Student self-pay (Admin-created accounts): Grade 1 plans → agreements → web checkout.
+ * Uses /student/payments/* only — never Parent billing APIs (those 401s clear the session).
+ */
 function StudentSubscriptionSafeView() {
   const router = useRouter();
-  const [seatHint, setSeatHint] = useState<string | null>(null);
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [region, setRegion] = useState<Region | null>(null);
+  const [access, setAccess] = useState<{
+    displayName: string;
+    entitled: boolean;
+    hasLearningSeat: boolean;
+    gradeLabel?: string;
+    childId: string;
+    level?: { id: string; code: string };
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    let alive = true;
-    void (async () => {
-      const child = await getActiveChild<{
-        displayName?: string;
-        hasLearningSeat?: boolean;
-      }>();
-      if (!alive) return;
-      if (!child) {
-        setSeatHint(null);
-        return;
-      }
-      setSeatHint(
-        child.hasLearningSeat
-          ? `${child.displayName ?? "Your"} learning access is active. Ask a parent if something still looks locked.`
-          : "Learning is not unlocked yet. Ask your parent to manage your subscription."
-      );
-    })();
-    return () => {
-      alive = false;
-    };
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      void (async () => {
+        setLoading(true);
+        try {
+          const status = await apiRequest<{
+            childId: string;
+            displayName: string;
+            entitled: boolean;
+            hasLearningSeat: boolean;
+            gradeLabel?: string;
+            level?: { id: string; code: string };
+          }>("/student/payments/access");
+          setAccess(status);
+          if (status.entitled || status.hasLearningSeat) {
+            setCatalog(null);
+            setError(null);
+            return;
+          }
+          if (!WEB_CHECKOUT) {
+            setCatalog(null);
+            setError(null);
+            return;
+          }
+          const query = new URLSearchParams();
+          query.set("region", region ?? "IN");
+          const plans = await apiRequest<Catalog>(
+            `/student/payments/plans?${query.toString()}`
+          ).catch(() => null);
+          if (plans && !region && plans.suggestedRegion && plans.suggestedRegion !== "IN") {
+            setRegion(plans.suggestedRegion);
+          }
+          if (plans) {
+            setCatalog(plans);
+            setSelectedPlanId((cur) =>
+              plans.plans.some((p) => planKey(p) === cur) ? cur : null
+            );
+          }
+          setError(null);
+        } catch (err) {
+          setError(err instanceof ApiError ? err.message : "Could not load subscription");
+        } finally {
+          setLoading(false);
+        }
+      })();
+    }, [region])
+  );
+
+  const entitled = Boolean(access?.entitled || access?.hasLearningSeat);
+  const selectedPlan = catalog?.plans?.find((p) => planKey(p) === selectedPlanId) ?? null;
+
+  function continueToAgreements() {
+    if (!access?.childId) {
+      setError("Could not find your student account.");
+      return;
+    }
+    if (!selectedPlanId) {
+      setError("Choose a subscription plan first.");
+      return;
+    }
+    setError(null);
+    router.push(
+      `/agreements?planId=${encodeURIComponent(selectedPlanId)}&childId=${encodeURIComponent(access.childId)}&region=${region ?? "IN"}`
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -214,18 +272,103 @@ function StudentSubscriptionSafeView() {
           }
         />
         <Title>Subscription</Title>
-        <Card style={{ gap: 12 }}>
-          <Text style={styles.studentTitle}>Ask your parent to manage your subscription</Text>
-          <Text style={styles.note}>
-            Subscription purchase and seat management are for your parent account. Your student
-            login stays signed in — nothing here will log you out.
-          </Text>
-          {seatHint ? <Text style={styles.studentStatus}>{seatHint}</Text> : null}
-        </Card>
-        <PrimaryButton
-          label="Back to home"
-          onPress={() => router.replace("/(tabs)/home")}
-        />
+        <ErrorText>{error}</ErrorText>
+
+        {loading ? <ActivityIndicator color={colors.primary} /> : null}
+
+        {!loading && entitled ? (
+          <Card style={{ gap: 12 }}>
+            <Text style={styles.studentTitle}>Learning access is active</Text>
+            <Text style={styles.note}>
+              {access?.displayName ?? "Your"} {access?.gradeLabel ?? "Grade 1"} subscription is
+              ready. You can go back to Home and start learning.
+            </Text>
+            <PrimaryButton
+              label="Back to home"
+              onPress={() => router.replace("/(tabs)/home")}
+            />
+          </Card>
+        ) : null}
+
+        {!loading && !entitled && !WEB_CHECKOUT ? (
+          <Card style={{ gap: 12 }}>
+            <Text style={styles.studentTitle}>Subscribe on the website</Text>
+            <Text style={styles.note}>
+              Open Learn Wise on your phone browser at siwiapp.shop/app, sign in with your Student
+              ID, and complete payment there. Google Play billing for students is not available yet.
+            </Text>
+            <PrimaryButton
+              label="Back to home"
+              onPress={() => router.replace("/(tabs)/home")}
+            />
+          </Card>
+        ) : null}
+
+        {!loading && !entitled && WEB_CHECKOUT ? (
+          <>
+            <Card style={{ gap: 8 }}>
+              <Text style={styles.studentTitle}>
+                Unlock {access?.gradeLabel ?? "Grade 1"} for {access?.displayName ?? "you"}
+              </Text>
+              <Text style={styles.note}>
+                Choose a plan, accept the agreements, and pay securely. No Parent PIN is needed.
+              </Text>
+            </Card>
+
+            <View style={styles.chipRow}>
+              {REGIONS.map((r) => {
+                const on = (region ?? "IN") === r.code;
+                return (
+                  <Pressable
+                    key={r.code}
+                    onPress={() => setRegion(r.code)}
+                    style={[styles.chip, on && styles.chipOn]}
+                  >
+                    <Text style={[styles.chipTitle, on && styles.chipTitleOn]}>{r.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {catalog?.plans?.length ? (
+              <View style={{ gap: 10 }}>
+                {catalog.plans.map((p) => {
+                  const key = planKey(p);
+                  if (!key) return null;
+                  const on = selectedPlanId === key;
+                  return (
+                    <Pressable
+                      key={key}
+                      onPress={() => setSelectedPlanId(key)}
+                      style={[styles.planCard, shadow.soft, on && styles.planCardOn]}
+                    >
+                      <Text style={styles.planName}>{planTitle(p)}</Text>
+                      {p.description ? (
+                        <Text style={styles.planDesc}>{p.description}</Text>
+                      ) : null}
+                      <Text style={styles.price}>
+                        {formatAmount(p.totalPaise, p.currency)}
+                      </Text>
+                      {on ? <Text style={styles.selected}>✓ Selected</Text> : null}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : catalog && !catalog.enabled ? (
+              <Text style={styles.note}>
+                {catalog.note ?? "Online payments are not open yet. Please try again later."}
+              </Text>
+            ) : !catalog ? (
+              <Text style={styles.note}>No plans available right now.</Text>
+            ) : null}
+
+            <PrimaryButton
+              label="Continue"
+              onPress={continueToAgreements}
+              disabled={!selectedPlan}
+            />
+          </>
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );

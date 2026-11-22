@@ -239,6 +239,71 @@ export function saveTvSoundOn(on: boolean) {
   return setItem(TV_SOUND_KEY, on ? "on" : "off");
 }
 
+/**
+ * Survives clearSession — used after Student password change / session wipe so
+ * re-entry lands on the Student tab (not Parent default).
+ */
+const LOGIN_INTENT_KEY = "lr_login_intent";
+const LOGIN_INTENT_TTL_MS = 30 * 60 * 1000;
+/** Durable last login tab — survives clearSession, logout, and app restart (DEF-02). */
+const LAST_LOGIN_MODE_KEY = "lr_last_login_mode";
+
+export type LoginIntent = {
+  mode: "student" | "parent" | "admin";
+  studentLoginId?: string;
+  passwordUpdated?: boolean;
+  at: number;
+};
+
+export type LoginModePreference = "student" | "parent" | "admin";
+
+export async function saveLoginIntent(
+  intent: Omit<LoginIntent, "at"> & { at?: number }
+): Promise<void> {
+  const payload: LoginIntent = {
+    mode: intent.mode,
+    studentLoginId: intent.studentLoginId?.trim() || undefined,
+    passwordUpdated: intent.passwordUpdated === true,
+    at: intent.at ?? Date.now(),
+  };
+  await setItem(LOGIN_INTENT_KEY, JSON.stringify(payload));
+  // Mirror into durable preference so cold start after password change still opens Student.
+  await saveLastLoginMode(payload.mode);
+}
+
+export async function saveLastLoginMode(mode: LoginModePreference): Promise<void> {
+  await setItem(LAST_LOGIN_MODE_KEY, mode);
+}
+
+export async function getLastLoginMode(): Promise<LoginModePreference | null> {
+  const raw = (await getItem(LAST_LOGIN_MODE_KEY))?.trim().toLowerCase();
+  if (raw === "student" || raw === "parent" || raw === "admin") return raw;
+  return null;
+}
+
+export async function peekLoginIntent(): Promise<LoginIntent | null> {
+  const raw = await getItem(LOGIN_INTENT_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as LoginIntent;
+    if (!parsed?.mode || Date.now() - (parsed.at ?? 0) > LOGIN_INTENT_TTL_MS) {
+      await deleteItem(LOGIN_INTENT_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    await deleteItem(LOGIN_INTENT_KEY);
+    return null;
+  }
+}
+
+/** Read once and clear (login screen applies Student tab + ID). */
+export async function consumeLoginIntent(): Promise<LoginIntent | null> {
+  const intent = await peekLoginIntent();
+  await deleteItem(LOGIN_INTENT_KEY);
+  return intent;
+}
+
 export async function clearSession() {
   await clearToken();
   await clearRefreshToken();
@@ -247,6 +312,7 @@ export async function clearSession() {
   clearAvatarCache();
   // Intentionally keep INSTALL_KEY so reinstall-without-secure-wipe still binds,
   // and logout does not release device registration.
+  // Keep LOGIN_INTENT_KEY + LAST_LOGIN_MODE_KEY so Student tab survives wipe/restart (DEF-02).
 }
 
 let freshStartPromise: Promise<boolean> | null = null;

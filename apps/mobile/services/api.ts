@@ -9,7 +9,11 @@ import {
   markNetworkReachable,
   markNetworkUnreachable,
 } from "./network";
-import { notifyUnauthorized, shouldClearSessionForUnauthorized } from "./session";
+import {
+  notifyUnauthorized,
+  shouldClearSessionForUnauthorized,
+  shouldClearStudentSessionOn401,
+} from "./session";
 
 const API_URL =
   process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "") ??
@@ -45,7 +49,8 @@ function errorCode(body: { code?: string; details?: { code?: string } }) {
 function handleAuthFailure(
   status: number,
   auth: string | undefined,
-  body: { error?: string; code?: string; details?: { code?: string } }
+  body: { error?: string; code?: string; details?: { code?: string } },
+  path?: string
 ) {
   if (status !== 401 || !auth) return;
   const code = errorCode(body);
@@ -56,6 +61,10 @@ function handleAuthFailure(
   void (async () => {
     const current = await getToken();
     if (!shouldClearSessionForUnauthorized(auth, current)) return;
+    const cached = await getUser<{ role?: string }>();
+    if (cached?.role === "STUDENT") {
+      if (!shouldClearStudentSessionOn401(path ?? "", code)) return;
+    }
     if (code === "SESSION_REVOKED") {
       await saveSessionRevokedMessage(
         body.error ||
@@ -172,7 +181,7 @@ export async function apiRequest<T>(
   markNetworkReachable();
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
-    handleAuthFailure(response.status, auth, body);
+    handleAuthFailure(response.status, auth, body, path);
     throw new ApiError(
       body.error ?? "Request failed",
       response.status,
@@ -219,7 +228,7 @@ export async function apiUpload<T>(
   markNetworkReachable();
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
-    handleAuthFailure(response.status, auth, body);
+    handleAuthFailure(response.status, auth, body, path);
     throw new ApiError(
       body.error ?? "Upload failed",
       response.status,
@@ -270,7 +279,7 @@ export async function apiDownloadText(
     } catch {
       /* keep default */
     }
-    handleAuthFailure(response.status, auth, { error: message, code });
+    handleAuthFailure(response.status, auth, { error: message, code }, path);
     throw new ApiError(message, response.status, details, code);
   }
   return text;
@@ -290,7 +299,7 @@ export async function apiDownloadBlob(
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    handleAuthFailure(response.status, auth, body);
+    handleAuthFailure(response.status, auth, body, path);
     throw new ApiError(body.error ?? "Download failed", response.status, body.details, errorCode(body));
   }
   return response.blob();
@@ -316,7 +325,14 @@ export async function checkParentSessionAlive(): Promise<
     if (err instanceof ApiError && err.code === "SESSION_REVOKED") {
       return "revoked";
     }
+    // Parent/Admin: any /auth/me 401 means the User session is dead (incl. device replace).
+    // Student: only clear on SESSION_REVOKED above, or a true /student/auth/me 401
+    // that still matches the Student clear policy (not Parent-only noise).
     if (err instanceof ApiError && err.status === 401) {
+      if (cached?.role === "STUDENT") {
+        if (shouldClearStudentSessionOn401(path, err.code)) return "revoked";
+        return "skip";
+      }
       return "revoked";
     }
     return "skip";

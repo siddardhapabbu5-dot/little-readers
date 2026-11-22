@@ -134,6 +134,8 @@ export async function sendOtpEmail(
 /**
  * Deliver a password-reset email. Throws if delivery cannot be confirmed.
  * Never silently "succeeds" when nothing was sent.
+ *
+ * Channel order: Resend (if configured) → SMTP (same transport as OTP) → error.
  */
 export async function sendPasswordResetEmail(
   to: string,
@@ -151,40 +153,77 @@ export async function sendPasswordResetEmail(
     return { delivered: true, channel: "log" };
   }
 
-  if (!env.RESEND_API_KEY) {
-    throw new AppError(
-      "Email delivery is not configured. Password reset emails cannot be sent.",
-      503
-    );
+  const subject = "Reset your LEARN WISE password";
+  const text = [
+    "We received a request to reset your LEARN WISE password.",
+    "",
+    `Open this link to choose a new password (expires soon):`,
+    resetUrl,
+    "",
+    "If you did not request this, you can ignore this email.",
+    "",
+    "— LEARN WISE",
+  ].join("\n");
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:480px;margin:0 auto;color:#2d2a4a">
+  <h2 style="color:#3D2E8A;margin:0 0 12px">LEARN WISE</h2>
+  <p>We received a request to reset your LEARN WISE password.</p>
+  <p><a href="${resetUrl}" style="color:#3D2E8A;font-weight:bold">Choose a new password</a></p>
+  <p style="font-size:13px;color:#6b6790">If the button does not work, paste this link into your browser:</p>
+  <p style="font-size:12px;word-break:break-all;color:#6b6790">${resetUrl}</p>
+  <p style="font-size:13px;color:#6b6790">If you did not request this, you can ignore this email.</p>
+  <p style="font-size:13px;color:#6b6790">— LEARN WISE</p>
+</div>`;
+
+  if (env.RESEND_API_KEY) {
+    const from = env.RESEND_FROM_EMAIL ?? "LEARN WISE <noreply@littlereaders.app>";
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from,
+        to: [to],
+        subject,
+        text,
+        html,
+      }),
+    });
+
+    if (!response.ok) {
+      const body = await response.text().catch(() => "");
+      console.error("[password-reset] Resend failed", response.status, body);
+      throw new AppError("We could not send the reset email. Please try again later.", 502);
+    }
+
+    return { delivered: true, channel: "resend" };
   }
 
-  const from = env.RESEND_FROM_EMAIL ?? "LEARN WISE <noreply@littlereaders.app>";
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${env.RESEND_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from,
-      to: [to],
-      subject: "Reset your LEARN WISE password",
-      text: [
-        "We received a request to reset your LEARN WISE password.",
-        "",
-        `Open this link to choose a new password (expires soon):`,
-        resetUrl,
-        "",
-        "If you did not request this, you can ignore this email.",
-      ].join("\n"),
-    }),
-  });
-
-  if (!response.ok) {
-    const body = await response.text().catch(() => "");
-    console.error("[password-reset] Resend failed", response.status, body);
-    throw new AppError("We could not send the reset email. Please try again later.", 502);
+  // Production often has SMTP for OTP but no Resend — reuse the same transport.
+  if (env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASSWORD && env.SMTP_FROM_EMAIL) {
+    try {
+      await smtpTransport().sendMail({
+        from: { name: env.SMTP_FROM_NAME, address: env.SMTP_FROM_EMAIL },
+        to,
+        subject,
+        text,
+        html,
+      });
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      const e = err as { code?: string; responseCode?: number };
+      console.error("[password-reset] SMTP send failed", e.code ?? "", e.responseCode ?? "");
+      throw new AppError("We could not send the reset email. Please try again later.", 502, {
+        code: "EMAIL_SEND_FAILED",
+      });
+    }
+    return { delivered: true, channel: "smtp" };
   }
 
-  return { delivered: true, channel: "resend" };
+  throw new AppError(
+    "Email delivery is not configured. Password reset emails cannot be sent.",
+    503,
+    { code: "EMAIL_NOT_CONFIGURED" }
+  );
 }

@@ -17,7 +17,8 @@ import {
 } from "../../components/ParentGateModal";
 import { selectAdminPracticeLearner } from "../../services/admin-nav";
 import { apiRequest, ApiError } from "../../services/api";
-import { clearSession, getUser, saveUser } from "../../services/secure";
+import { logoutAndClearSession } from "../../services/logout";
+import { getUser, saveUser } from "../../services/secure";
 import { colors } from "../../theme";
 import { SkyBackground } from "../../components/kids";
 
@@ -128,9 +129,9 @@ export default function ProfileTab() {
   }
 
   async function logout() {
-    await clearSession();
-    // replace — do not leave protected screens in the back stack
-    router.replace("/login");
+    // DEF-02: Student logout must land on Student tab (not bare Parent /login).
+    const href = await logoutAndClearSession();
+    router.replace(href as never);
   }
 
   function openAdult(target: GateTarget) {
@@ -247,6 +248,13 @@ export default function ProfileTab() {
                 onPress={() => openAdult("/privacy-request")}
               />
             </>
+          ) : null}
+
+          {isStudent ? (
+            <MenuRow
+              label="Change password"
+              onPress={() => router.push("/student-change-password" as never)}
+            />
           ) : null}
 
           {isParentFamily || isTeacher ? (

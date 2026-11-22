@@ -127,11 +127,17 @@ tvRouter.get("/me", requireTvSession, async (req: TvRequest, res, next) => {
       where: { id: tv.childId },
       select: { id: true, displayName: true, avatarUrl: true, hasLearningSeat: true },
     });
+    // Grade theme for TV screens (T-UI-04) — same level resolution as /categories.
+    const level = await effectiveLevelForChild(tv.childId);
     const overview = await getChildLearningOverview(tv.parentId, tv.childId).catch(() => null);
     res.status(200).json({
       data: {
         connectionId: tv.id,
-        child,
+        child: {
+          ...child,
+          levelCode: level.code,
+          gradeLabel: level.label,
+        },
         summary: overview
           ? {
               points: overview.summary.points,

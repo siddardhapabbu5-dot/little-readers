@@ -90,7 +90,15 @@ export type TvCategory = {
 
 export type TvMe = {
   connectionId: string;
-  child: { id: string; displayName: string; avatarUrl: string | null; hasLearningSeat: boolean };
+  child: {
+    id: string;
+    displayName: string;
+    avatarUrl: string | null;
+    hasLearningSeat: boolean;
+    /** Learning level code for grade theme (LEVEL_1…LEVEL_4). */
+    levelCode?: string | null;
+    gradeLabel?: string | null;
+  };
   summary: {
     points: number;
     stars: number;

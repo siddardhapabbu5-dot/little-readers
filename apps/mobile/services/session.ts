@@ -22,3 +22,18 @@ export function shouldClearSessionForUnauthorized(
   if (!currentToken) return false;
   return currentToken === requestAuth;
 }
+
+/**
+ * Student (CHILD JWT) session clear policy.
+ * Parent/Admin keep clearing on any authenticated 401 (except PIN) in api.ts.
+ * Students only clear on SESSION_REVOKED or /student/auth/* failures so a
+ * Parent-only endpoint 401 cannot bounce them to Login.
+ */
+export function shouldClearStudentSessionOn401(
+  path: string,
+  code: string | undefined
+): boolean {
+  if (code === "SESSION_REVOKED") return true;
+  const p = path.split("?")[0] ?? path;
+  return p.startsWith("/student/auth/");
+}

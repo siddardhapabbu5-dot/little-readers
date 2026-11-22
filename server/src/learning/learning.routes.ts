@@ -43,6 +43,7 @@ import {
 } from "./certificates.js";
 import { prisma } from "../lib/prisma.js";
 import { AppError } from "../lib/errors.js";
+import type { NextFunction, Response } from "express";
 
 export const learningRouter = Router();
 
@@ -55,6 +56,28 @@ const progressReadRoles = requireRoles(
   "ADMIN",
   "SUPER_ADMIN"
 );
+
+/**
+ * Progress overview / daily-challenge: Parent roles OR Student JWT for own child only.
+ * History / weak-words / category progress stay Parent-family via progressReadRoles.
+ */
+function progressOverviewAccess(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+) {
+  const student = (req as StudentAuthenticatedRequest).student;
+  if (student) {
+    const childId = String(req.params.childId ?? "");
+    if (childId && childId !== student.childId) {
+      return next(
+        new AppError("Students may only open their own learning profile", 403)
+      );
+    }
+    return next();
+  }
+  return progressReadRoles(req, res, next);
+}
 
 const parentAdminRoles = requireRoles("PARENT", "ADMIN", "SUPER_ADMIN");
 
@@ -75,6 +98,25 @@ function actorParentId(req: AuthenticatedRequest): string {
   const student = (req as StudentAuthenticatedRequest).student;
   if (student) return student.parentId;
   return req.user!.id;
+}
+
+/** Role for ownership helpers — Student JWTs use parentId ownership (no User role). */
+function actorRole(req: AuthenticatedRequest): string | undefined {
+  const student = (req as StudentAuthenticatedRequest).student;
+  if (student) return undefined;
+  return req.user!.role;
+}
+
+/** childId for lesson/progress reads — Students may only use their own profile. */
+function actorChildId(req: AuthenticatedRequest, rawChildId: string): string {
+  const student = (req as StudentAuthenticatedRequest).student;
+  if (student) {
+    if (rawChildId && rawChildId !== student.childId) {
+      throw new AppError("Students may only open their own learning profile", 403);
+    }
+    return student.childId;
+  }
+  return rawChildId;
 }
 
 /** Teachers may only hit /progress* read APIs; students/parents/admins continue. */
@@ -169,7 +211,8 @@ learningRouter.get(
   "/level-1/:childId",
   async (req: AuthenticatedRequest, res, next) => {
     try {
-      const data = await getLevel1Curriculum(req.user!.id, String(req.params.childId));
+      const childId = actorChildId(req, String(req.params.childId));
+      const data = await getLevel1Curriculum(actorParentId(req), childId);
       res.status(200).json({ data });
     } catch (error) {
       next(error);
@@ -179,13 +222,15 @@ learningRouter.get(
 
 learningRouter.get(
   "/progress/:childId",
-  progressReadRoles,
+  progressOverviewAccess,
   async (req: AuthenticatedRequest, res, next) => {
     try {
+      // Student JWT: own-child daily goal + achievements (IST day bounds in dashboard).
+      const childId = actorChildId(req, String(req.params.childId));
       const data = await getChildLearningOverview(
-        req.user!.id,
-        String(req.params.childId),
-        req.user!.role
+        actorParentId(req),
+        childId,
+        actorRole(req)
       );
       res.status(200).json({ data });
     } catch (error) {
@@ -250,15 +295,16 @@ learningRouter.get(
   "/lessons",
   async (req: AuthenticatedRequest, res, next) => {
     try {
-      const childId = String(req.query.childId ?? "");
+      // Student JWT sets req.student only — req.user is undefined (was 500).
+      const childId = actorChildId(req, String(req.query.childId ?? ""));
       if (!childId) {
         res.status(400).json({ error: "childId query parameter is required" });
         return;
       }
       const data = await listPublishedLessonsForChild(
-        req.user!.id,
+        actorParentId(req),
         childId,
-        req.user!.role
+        actorRole(req)
       );
       res.status(200).json({ data });
     } catch (error) {
@@ -271,16 +317,16 @@ learningRouter.get(
   "/lessons/:id",
   async (req: AuthenticatedRequest, res, next) => {
     try {
-      const childId = String(req.query.childId ?? "");
+      const childId = actorChildId(req, String(req.query.childId ?? ""));
       if (!childId) {
         res.status(400).json({ error: "childId query parameter is required" });
         return;
       }
       const data = await getPublishedLessonForChild(
-        req.user!.id,
+        actorParentId(req),
         String(req.params.id),
         childId,
-        req.user!.role
+        actorRole(req)
       );
       res.status(200).json({ data });
     } catch (error) {
@@ -478,11 +524,11 @@ learningRouter.get(
 
 learningRouter.get(
   "/progress/:childId/daily-challenge",
-  progressReadRoles,
+  progressOverviewAccess,
   async (req: AuthenticatedRequest, res, next) => {
     try {
-      const childId = String(req.params.childId);
-      await assertParentOwnsChild(req.user!.id, childId, req.user!.role);
+      const childId = actorChildId(req, String(req.params.childId));
+      await assertParentOwnsChild(actorParentId(req), childId, actorRole(req));
       res.status(200).json({ data: await getDailyChallengeStatus(childId) });
     } catch (error) {
       next(error);
@@ -509,7 +555,12 @@ learningRouter.get(
 
 learningRouter.get("/certificates/:id", async (req: AuthenticatedRequest, res, next) => {
   try {
-    const data = await getCertificate(req.user!.id, String(req.params.id), req.user!.role);
+    // Student JWT sets req.student only — req.user is undefined (was 500).
+    const data = await getCertificate(
+      actorParentId(req),
+      String(req.params.id),
+      actorRole(req)
+    );
     res.status(200).json({ data });
   } catch (error) {
     next(error);

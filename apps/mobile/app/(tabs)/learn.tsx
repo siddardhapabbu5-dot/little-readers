@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -22,6 +23,7 @@ import {
 } from "../../components/kids";
 import { art, categoryTheme } from "../../components/illustrations";
 import { displayEmoji } from "../../services/emoji";
+import { contentMaxWidth } from "../../services/layout";
 import { resolveChildLevel } from "../../services/learning-nav";
 import { gradeTheme, type GradeTheme } from "../../services/grade-theme";
 import { apiRequest, ApiError } from "../../services/api";
@@ -78,7 +80,10 @@ type LessonRow = {
 
 export default function LearnTab() {
   const router = useRouter();
+  const { width: windowWidth } = useWindowDimensions();
+  const maxContent = contentMaxWidth(windowWidth);
   const [child, setChild] = useState<ChildRow | null>(null);
+  const [role, setRole] = useState<string | null>(null);
   const [levels, setLevels] = useState<LevelRow[]>([]);
   const [selectedLevel, setSelectedLevel] = useState("");
   const [groups, setGroups] = useState<Group[]>([]);
@@ -95,6 +100,7 @@ export default function LearnTab() {
         setError(null);
         try {
           const user = await getUser<{ role?: string }>();
+          setRole(user?.role ?? null);
           let active = await getActiveChild<ChildRow>();
           // /children is Parent/User-only — never call it with a Student JWT.
           if (user?.role !== "STUDENT") {
@@ -140,8 +146,13 @@ export default function LearnTab() {
           }
           setGroups(data.groups);
 
-          // Register device only on real iOS/Android. Expo web is preview — no lock spam.
-          if (Platform.OS === "ios" || Platform.OS === "android") {
+          // Parent/Admin device lock only — POST /devices/register is Parent-only.
+          // Student JWT → 401 would clear the Student session (login bounce).
+          // Students already bind devices at POST /student/auth/login.
+          if (
+            user?.role !== "STUDENT" &&
+            (Platform.OS === "ios" || Platform.OS === "android")
+          ) {
             const installationId = await getOrCreateInstallationId();
             await apiRequest("/devices/register", {
               method: "POST",
@@ -199,11 +210,24 @@ export default function LearnTab() {
   return (
     <SkyBackground>
     <SafeAreaView style={styles.safe} edges={["top"]}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          maxContent ? { maxWidth: maxContent, alignSelf: "center", width: "100%" } : null,
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
         <KidsHeader
-          left={<IconButton emoji="←" onPress={() => router.push("/(tabs)/home")} />}
+          left={<IconButton emoji="←" onPress={() => router.push("/(tabs)/home")} label="Back to Home" />}
           title={gradeLabel ?? "Learn"}
-          right={<IconButton emoji="🏆" bg={colors.yellowSoft} onPress={() => router.push("/(tabs)/rewards")} />}
+          right={
+            <IconButton
+              emoji="🏆"
+              bg={colors.yellowSoft}
+              onPress={() => router.push("/(tabs)/rewards")}
+              label="Open Rewards"
+            />
+          }
         />
 
         {!blocked && lessons.length > 0 ? (
@@ -342,7 +366,9 @@ export default function LearnTab() {
           </>
         )}
 
-        <SoftButton label="Device / transfer" onPress={() => router.push("/devices")} />
+        {role !== "STUDENT" ? (
+          <SoftButton label="Device / transfer" onPress={() => router.push("/devices")} />
+        ) : null}
       </ScrollView>
     </SafeAreaView>
     </SkyBackground>

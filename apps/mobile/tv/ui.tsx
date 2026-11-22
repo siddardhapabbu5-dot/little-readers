@@ -30,9 +30,22 @@ export function useTvScale() {
   return (n: number) => Math.round(n * k);
 }
 
-export function TvBackground({ children }: { children: ReactNode }) {
+/** Default TV sky gradient; grade themes may override via `colors`. */
+const DEFAULT_TV_GRADIENT = ["#7DD3FC", "#BAE6FD", "#E0F2FE", "#BBF7D0"] as const;
+
+export function TvBackground({
+  children,
+  colors,
+}: {
+  children: ReactNode;
+  /** Optional grade-theme gradient (2–4 stops). Falls back to default TV sky. */
+  colors?: readonly [string, string, ...string[]];
+}) {
+  const gradient = colors?.length
+    ? ([...colors] as [string, string, ...string[]])
+    : [...DEFAULT_TV_GRADIENT];
   return (
-    <LinearGradient colors={["#7DD3FC", "#BAE6FD", "#E0F2FE", "#BBF7D0"]} style={StyleSheet.absoluteFill}>
+    <LinearGradient colors={gradient} style={StyleSheet.absoluteFill}>
       {children}
     </LinearGradient>
   );

@@ -26,6 +26,7 @@ import {
   paymentsRouter,
   paymentsWebhookHandler,
 } from "../payments/payment.routes.js";
+import { studentPaymentsRouter } from "../payments/student-payment.routes.js";
 import { agreementsRouter } from "../agreements/agreements.routes.js";
 import { challengesRouter } from "../challenges/challenges.routes.js";
 import { tvRouter } from "../tv/tv.routes.js";
@@ -83,6 +84,7 @@ apiRouter.use("/devices", deviceRouter);
 apiRouter.use("/subscriptions", subscriptionRouter);
 apiRouter.use("/agreements", agreementsRouter);
 apiRouter.use("/payments", paymentsRouter);
+apiRouter.use("/student/payments", studentPaymentsRouter);
 apiRouter.use("/tv", tvRouter);
 apiRouter.post("/payments/webhook", paymentsWebhookHandler);
 

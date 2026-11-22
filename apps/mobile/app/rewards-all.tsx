@@ -58,6 +58,7 @@ export default function RewardsAllScreen() {
             return;
           }
           setChildName(child.displayName);
+          // Student JWT may read own progress overview (same as Rewards tab / R-02).
           const data = await apiRequest<ProgressPayload>(
             `/learning/progress/${child.id}`
           );

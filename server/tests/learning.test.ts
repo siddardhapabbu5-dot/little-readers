@@ -12,6 +12,7 @@ describe.skipIf(!hasDb)("Level 1 learning API", () => {
   let sessionId = "";
   let wordId = "";
   let correctKey = "";
+  let firstLetter = "";
 
   beforeAll(async () => {
     process.env.JWT_SECRET =
@@ -120,6 +121,7 @@ describe.skipIf(!hasDb)("Level 1 learning API", () => {
     sessionId = res.body.data.sessionId;
     const q0 = res.body.data.questions[0];
     wordId = q0.word.id;
+    firstLetter = q0.word.firstLetter;
     expect(q0.listenOptions).toHaveLength(4);
     expect(q0.listenOptions.filter((o: { isCorrect: boolean }) => o.isCorrect)).toHaveLength(
       1
@@ -134,9 +136,9 @@ describe.skipIf(!hasDb)("Level 1 learning API", () => {
       .send({
         wordId,
         round: "LISTEN",
-        isCorrect: true,
-        answerGiven: correctKey,
+        answerGiven: wordId,
         usedClue: false,
+        isCorrect: true,
         pointsAwarded: 10,
       });
     expect(attempt.status).toBe(201);
@@ -149,7 +151,7 @@ describe.skipIf(!hasDb)("Level 1 learning API", () => {
         wordId,
         round: "LETTER",
         isCorrect: true,
-        answerGiven: "A",
+        answerGiven: firstLetter,
         pointsAwarded: 6,
       });
     expect(letter.status).toBe(201);

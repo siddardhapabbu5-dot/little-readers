@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  ImageBackground,
   Platform,
   Pressable,
   StyleSheet,
@@ -11,10 +10,11 @@ import {
   View,
   type TextInput as TextInputType,
 } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
+import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { KeyboardAwareScroll } from "../components/keyboard";
+import { AuthShell } from "../components/auth/AuthShell";
+import { SiwiBrand } from "../components/auth/SiwiBrand";
 import { apiRequest, LOGIN_REQUEST_TIMEOUT_MS } from "../services/api";
 import {
   friendlyAuthError,
@@ -23,6 +23,7 @@ import {
   routeForRole,
   shouldBindParentDeviceSession,
 } from "../services/auth-errors";
+import { ADMIN_LOGIN_PATH } from "../services/admin-login-path";
 import {
   consumeLoginIntent,
   consumeSessionRevokedMessage,
@@ -35,30 +36,26 @@ import {
   saveToken,
   saveUser,
 } from "../services/secure";
+import { authLook } from "../components/auth/authLook";
+import { colors, radii } from "../theme";
 
-/** Reference Siwi LearnWise login art (exact design attachment). */
-const HERO = require("../assets/login-siwi-hero.jpg");
-
-/** Architecture B: Student ID + Parent email + Admin email. */
-type LoginMode = "student" | "parent" | "admin";
+/** Public login: Student ID + Parent email only. Admin uses unlisted ADMIN_LOGIN_PATH. */
+type LoginMode = "student" | "parent";
 
 function parseLoginMode(raw: unknown): LoginMode | null {
   const v = String(raw ?? "")
     .trim()
     .toLowerCase();
-  if (v === "student" || v === "parent" || v === "admin") return v;
+  if (v === "student" || v === "parent") return v;
   return null;
+}
+
+function isAdminLoginHint(raw: unknown): boolean {
+  return String(raw ?? "").trim().toLowerCase() === "admin";
 }
 
 type AuthUserPayload = { id: string; name: string; email: string; role: string };
 type AuthTokens = { accessToken: string; refreshToken?: string };
-
-const FEATURES = [
-  { key: "learn", label: "Interactive\nLearning", bg: "#7C3AED", glyph: "📘" },
-  { key: "fun", label: "Fun\nActivities", bg: "#EAB308", glyph: "🎮" },
-  { key: "track", label: "Track\nProgress", bg: "#2563EB", glyph: "📊" },
-  { key: "safe", label: "Safe for\nChildren", bg: "#EC4899", glyph: "🛡️" },
-] as const;
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -68,7 +65,7 @@ export default function LoginScreen() {
     passwordUpdated?: string | string[];
   }>();
   const insets = useSafeAreaInsets();
-  const { height: winH } = useWindowDimensions();
+  const { width: winW, height: winH } = useWindowDimensions();
   const passwordRef = useRef<TextInputType>(null);
   const loginRequestIdRef = useRef(0);
 
@@ -86,6 +83,25 @@ export default function LoginScreen() {
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  const availableH = winH - insets.top - insets.bottom;
+  const short = availableH < 760;
+  const veryShort = availableH < 680;
+  const formMax = Math.min(400, winW - 40);
+
+  const layout = useMemo(
+    () => ({
+      brandSize: veryShort ? 30 : short ? 34 : 38,
+      learnWiseSize: veryShort ? 13 : short ? 14 : 15,
+      welcomeSize: veryShort ? 18 : short ? 20 : 22,
+      cardPad: veryShort ? 16 : 20,
+      cardGap: veryShort ? 10 : 12,
+      inputMinH: 48,
+      modePadV: 10,
+      pageGap: veryShort ? 16 : 24,
+    }),
+    [short, veryShort]
+  );
+
   useEffect(() => {
     void consumeSessionRevokedMessage().then((msg) => {
       if (msg) setInfo(msg);
@@ -97,12 +113,19 @@ export default function LoginScreen() {
       // Priority: URL → one-shot intent → durable last-login mode (DEF-02 / cold start).
       const intent = await consumeLoginIntent();
       const lastMode = await getLastLoginMode();
+      const modeRaw = Array.isArray(params.mode) ? params.mode[0] : params.mode;
+
+      // Admin is not on public login — send explicit admin deep-links to the unlisted route.
+      // Do not redirect solely on lastMode=admin (shared devices may open /login next).
+      if (isAdminLoginHint(modeRaw) || intent?.mode === "admin") {
+        router.replace(ADMIN_LOGIN_PATH as never);
+        return;
+      }
+
       const modeParam =
-        parseLoginMode(Array.isArray(params.mode) ? params.mode[0] : params.mode) ??
-        (intent?.mode === "student" || intent?.mode === "parent" || intent?.mode === "admin"
-          ? intent.mode
-          : null) ??
-        lastMode;
+        parseLoginMode(modeRaw) ??
+        (intent?.mode === "student" || intent?.mode === "parent" ? intent.mode : null) ??
+        (lastMode === "student" || lastMode === "parent" ? lastMode : null);
       const sidRaw = Array.isArray(params.studentLoginId)
         ? params.studentLoginId[0]
         : params.studentLoginId;
@@ -128,7 +151,7 @@ export default function LoginScreen() {
         setPassword("");
       }
     })();
-  }, [params.mode, params.studentLoginId, params.passwordUpdated]);
+  }, [params.mode, params.studentLoginId, params.passwordUpdated, router]);
 
   function clearMessages() {
     setError(null);
@@ -196,7 +219,7 @@ export default function LoginScreen() {
       });
       if (loginRequestIdRef.current !== requestId) return;
       if (data.user.role !== "PARENT") {
-        setError("Parent login is for Parent accounts only. Use Student or Admin if that is your role.");
+        setError("Parent login is for Parent accounts only. Use the Student tab if you have a Student ID.");
         return;
       }
       await saveLastLoginMode("parent");
@@ -206,53 +229,6 @@ export default function LoginScreen() {
         return;
       }
       router.replace(routeForRole("PARENT") as never);
-    } catch (err) {
-      if (loginRequestIdRef.current !== requestId) return;
-      setError(friendlyAuthError(err));
-      if (isRateLimitedAuthError(err)) {
-        setInfo("Tip: wait a few minutes before trying again.");
-      }
-    } finally {
-      if (loginRequestIdRef.current === requestId) setLoading(false);
-    }
-  }
-
-  async function onAdminLogin() {
-    if (loading) return;
-    clearMessages();
-    const trimmed = email.trim();
-    if (!trimmed || !password) {
-      setFieldHint("Please enter both email and password.");
-      return;
-    }
-    if (!isValidEmail(trimmed)) {
-      setFieldHint("Enter a valid email address.");
-      return;
-    }
-
-    const requestId = ++loginRequestIdRef.current;
-    setLoading(true);
-    try {
-      const data = await apiRequest<{
-        user: AuthUserPayload;
-        tokens: AuthTokens;
-      }>("/auth/login", {
-        method: "POST",
-        mobile: false,
-        timeoutMs: LOGIN_REQUEST_TIMEOUT_MS,
-        body: JSON.stringify({
-          email: trimmed,
-          password,
-        }),
-      });
-      if (loginRequestIdRef.current !== requestId) return;
-      if (data.user.role !== "ADMIN" && data.user.role !== "SUPER_ADMIN") {
-        setError("Admin login is for Admin accounts only.");
-        return;
-      }
-      await saveLastLoginMode("admin");
-      await persistSession(data.user, data.tokens);
-      router.replace(routeForRole(data.user.role) as never);
     } catch (err) {
       if (loginRequestIdRef.current !== requestId) return;
       setError(friendlyAuthError(err));
@@ -337,106 +313,89 @@ export default function LoginScreen() {
 
   function onLoginPress() {
     if (mode === "student") void onStudentLogin();
-    else if (mode === "parent") void onParentLogin();
-    else void onAdminLogin();
+    else void onParentLogin();
   }
 
   function onForgotPress() {
-    if (mode === "admin") router.push("/admin-forgot-password");
-    else router.push("/forgot-password");
+    router.push("/forgot-password");
   }
 
   function onCreatePress() {
     if (mode === "student") router.push("/student-register" as never);
-    else if (mode === "parent") router.push("/register");
+    else router.push("/register");
   }
 
   const idPlaceholder =
-    mode === "student"
-      ? "Student ID (e.g. LWXXXXXXXX)"
-      : mode === "admin"
-        ? "Enter admin email address"
-        : "Enter your email address";
+    mode === "student" ? "Student ID (e.g. LWXXXXXXXX)" : "Enter your email address";
 
-  const showCreate = mode === "student" || mode === "parent";
+  const showCreate = true;
   const createLabel = mode === "student" ? "Create Student Account" : "Create New Account";
+  const modeAccent = mode === "student" ? authLook.student : authLook.parent;
 
   return (
-    <View style={styles.root}>
-      <ImageBackground
-        source={HERO}
-        style={StyleSheet.absoluteFill}
-        resizeMode="cover"
-        accessibilityIgnoresInvertColors
-      />
-      <LinearGradient
-        colors={["rgba(180,220,255,0.15)", "rgba(255,255,255,0.55)", "rgba(232,255,220,0.85)"]}
-        locations={[0, 0.45, 1]}
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
+    <AuthShell
+      contentStyle={{
+        flexGrow: 1,
+        justifyContent: short ? "flex-start" : "center",
+        gap: layout.pageGap,
+      }}
+    >
+      <SiwiBrand
+        compact
+        showSlogan={!veryShort}
+        brandSize={layout.brandSize}
+        learnWiseSize={layout.learnWiseSize}
       />
 
-      <KeyboardAwareScroll
-        style={styles.overlay}
-        contentContainerStyle={[
-          styles.page,
-          {
-            paddingTop: Math.max(insets.top, 8) + 4,
-            paddingBottom: Math.max(insets.bottom, 16) + 12,
-            minHeight: winH,
-          },
-        ]}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-      >
-        <View
-          style={styles.brandBlock}
-          accessibilityRole="header"
-          accessibilityLabel="Siwi Learn Wise. Read, Spell, Learn, Succeed."
-        >
-          <Text style={styles.siwiMark}>
-            <Text style={{ color: "#EF4444" }}>S</Text>
-            <Text style={{ color: "#EAB308" }}>i</Text>
-            <Text style={{ color: "#22C55E" }}>w</Text>
-            <Text style={{ color: "#3B82F6" }}>i</Text>
-          </Text>
-          <View style={styles.learnWiseBanner}>
-            <Text style={styles.learnWiseText}>LearnWise</Text>
-          </View>
-          <View style={styles.sloganRibbon}>
-            <Text style={styles.sloganText}>Read • Spell • Learn • Succeed</Text>
-          </View>
-        </View>
-
+      <View style={{ width: "100%", maxWidth: formMax, gap: 14 }}>
         <View style={styles.modeRow}>
           {(
             [
-              ["student", "Student"],
-              ["parent", "Parent"],
-              ["admin", "Admin"],
+              ["student", "Student", "For kids with a Student ID"],
+              ["parent", "Parent", "Family email login"],
             ] as const
-          ).map(([key, label]) => (
-            <Pressable
-              key={key}
-              accessibilityRole="button"
-              accessibilityState={{ selected: mode === key }}
-              onPress={() => switchMode(key)}
-              style={[styles.modeBtn, mode === key && styles.modeBtnOn]}
-            >
-              <Text style={[styles.modeText, mode === key && styles.modeTextOn]}>{label}</Text>
-            </Pressable>
-          ))}
+          ).map(([key, label, hint]) => {
+            const on = mode === key;
+            return (
+              <Pressable
+                key={key}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                accessibilityHint={hint}
+                onPress={() => switchMode(key)}
+                style={({ pressed }) => [
+                  styles.modeBtn,
+                  { paddingVertical: layout.modePadV },
+                  on && styles.modeBtnOn,
+                  pressed && { opacity: 0.9 },
+                ]}
+              >
+                <Text style={[styles.modeText, on && styles.modeTextOn]}>{label}</Text>
+              </Pressable>
+            );
+          })}
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.welcome}>Welcome to SiWI LearnWise</Text>
-          <Text style={styles.welcomeSub}>
-            {"Your Child's Learning Partner Anywhere in the World"}
+        <View
+          style={[
+            styles.card,
+            { padding: layout.cardPad, gap: layout.cardGap },
+          ]}
+        >
+          <Text style={[styles.welcome, { fontSize: layout.welcomeSize }]}>
+            {mode === "student" ? "Student login" : "Parent login"}
           </Text>
+          {!veryShort ? (
+            <Text style={styles.welcomeSub} numberOfLines={2}>
+              {mode === "student"
+                ? "Sign in with your Student ID and password."
+                : "Sign in with your parent email to manage kids and progress."}
+            </Text>
+          ) : null}
 
           {mode === "student" ? (
-            <View style={styles.inputRow}>
-              <Text style={styles.inputIcon}>🆔</Text>
+            <View style={[styles.inputRow, { minHeight: layout.inputMinH }]}>
+              <Ionicons name="person-outline" size={18} color={authLook.muted} />
               <TextInput
                 style={styles.input}
                 value={studentLoginId}
@@ -445,7 +404,7 @@ export default function LoginScreen() {
                   clearMessages();
                 }}
                 placeholder={idPlaceholder}
-                placeholderTextColor="#9B8EC4"
+                placeholderTextColor="#9CA3AF"
                 autoCapitalize="characters"
                 autoCorrect={false}
                 editable={!loading}
@@ -455,8 +414,8 @@ export default function LoginScreen() {
               />
             </View>
           ) : (
-            <View style={styles.inputRow}>
-              <Text style={styles.inputIcon}>✉</Text>
+            <View style={[styles.inputRow, { minHeight: layout.inputMinH }]}>
+              <Ionicons name="mail-outline" size={18} color={authLook.muted} />
               <TextInput
                 style={styles.input}
                 value={email}
@@ -465,7 +424,7 @@ export default function LoginScreen() {
                   clearMessages();
                 }}
                 placeholder={idPlaceholder}
-                placeholderTextColor="#9B8EC4"
+                placeholderTextColor="#9CA3AF"
                 autoCapitalize="none"
                 keyboardType="email-address"
                 editable={!loading}
@@ -476,8 +435,8 @@ export default function LoginScreen() {
             </View>
           )}
 
-          <View style={styles.inputRow}>
-            <Text style={styles.inputIcon}>🔒</Text>
+          <View style={[styles.inputRow, { minHeight: layout.inputMinH }]}>
+            <Ionicons name="lock-closed-outline" size={18} color={authLook.muted} />
             <TextInput
               ref={passwordRef}
               style={[styles.input, styles.inputPassword]}
@@ -487,7 +446,7 @@ export default function LoginScreen() {
                 clearMessages();
               }}
               placeholder="Enter your password"
-              placeholderTextColor="#9B8EC4"
+              placeholderTextColor="#9CA3AF"
               secureTextEntry={!showPassword}
               editable={!loading}
               accessibilityLabel="Password"
@@ -501,7 +460,11 @@ export default function LoginScreen() {
               onPress={() => setShowPassword((s) => !s)}
               style={styles.eyeBtn}
             >
-              <Text style={styles.eyeText}>{showPassword ? "🙈" : "👁"}</Text>
+              <Ionicons
+                name={showPassword ? "eye-off-outline" : "eye-outline"}
+                size={20}
+                color={authLook.muted}
+              />
             </Pressable>
           </View>
 
@@ -519,25 +482,17 @@ export default function LoginScreen() {
             accessibilityLabel="Log In"
             disabled={loading}
             onPress={onLoginPress}
-            style={({ pressed }) => [(pressed || loading) && { opacity: 0.88 }]}
+            style={({ pressed }) => [
+              styles.loginBtn,
+              { backgroundColor: modeAccent },
+              (pressed || loading) && { opacity: 0.88 },
+            ]}
           >
-            <LinearGradient
-              colors={["#7C3AED", "#DB2777"]}
-              start={{ x: 0, y: 0.5 }}
-              end={{ x: 1, y: 0.5 }}
-              style={styles.loginBtn}
-            >
-              {loading ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <>
-                  <Text style={styles.loginBtnText}>Log In</Text>
-                  <View style={styles.loginArrow}>
-                    <Text style={styles.loginArrowText}>→</Text>
-                  </View>
-                </>
-              )}
-            </LinearGradient>
+            {loading ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <Text style={styles.loginBtnText}>Log In</Text>
+            )}
           </Pressable>
 
           <Pressable
@@ -546,16 +501,14 @@ export default function LoginScreen() {
             onPress={onForgotPress}
             style={styles.forgotBtn}
           >
-            <Text style={styles.forgotText}>Forgot password?</Text>
+            <Text style={[styles.forgotText, { color: modeAccent }]}>Forgot password?</Text>
           </Pressable>
 
           {showCreate ? (
             <>
               <View style={styles.orRow}>
                 <View style={styles.orLine} />
-                <View style={styles.orBubble}>
-                  <Text style={styles.orText}>or</Text>
-                </View>
+                <Text style={styles.orText}>or</Text>
                 <View style={styles.orLine} />
               </View>
 
@@ -565,193 +518,99 @@ export default function LoginScreen() {
                 onPress={onCreatePress}
                 style={({ pressed }) => [styles.createBtn, pressed && { opacity: 0.9 }]}
               >
-                <Text style={styles.createIcon}>👤+</Text>
-                <Text style={styles.createText}>{createLabel}</Text>
+                <Text style={[styles.createText, { color: modeAccent }]}>{createLabel}</Text>
               </Pressable>
             </>
           ) : null}
         </View>
-
-        <View style={styles.featureRow}>
-          {FEATURES.map((f) => (
-            <View key={f.key} style={styles.featureItem}>
-              <View style={[styles.featureIcon, { backgroundColor: f.bg }]}>
-                <Text style={styles.featureGlyph}>{f.glyph}</Text>
-              </View>
-              <Text style={styles.featureLabel}>{f.label}</Text>
-            </View>
-          ))}
-        </View>
-      </KeyboardAwareScroll>
-    </View>
+      </View>
+    </AuthShell>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#B8E0FF" },
-  overlay: { flex: 1 },
-  page: { paddingHorizontal: 18, gap: 12, justifyContent: "flex-start" },
-  brandBlock: { alignItems: "center", marginBottom: 2 },
-  siwiMark: {
-    fontSize: 52,
-    fontWeight: "900",
-    letterSpacing: 1,
-    textShadowColor: "rgba(0,0,0,0.18)",
-    textShadowOffset: { width: 0, height: 3 },
-    textShadowRadius: 4,
+  modeRow: {
+    flexDirection: "row",
+    backgroundColor: "#EEF2F7",
+    borderRadius: radii.sm,
+    padding: 4,
   },
-  learnWiseBanner: {
-    marginTop: -6,
-    backgroundColor: "#6D28D9",
-    borderRadius: 10,
-    paddingHorizontal: 18,
-    paddingVertical: 6,
-    borderWidth: 2,
-    borderColor: "#FBBF24",
-  },
-  learnWiseText: { color: "#fff", fontWeight: "800", fontSize: 18, letterSpacing: 0.5 },
-  sloganRibbon: {
-    marginTop: 8,
-    backgroundColor: "#FACC15",
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 5,
-    borderWidth: 1,
-    borderColor: "#EAB308",
-  },
-  sloganText: { fontWeight: "800", color: "#5B21B6", fontSize: 12 },
-  modeRow: { flexDirection: "row", gap: 6 },
   modeBtn: {
     flex: 1,
-    backgroundColor: "rgba(255,255,255,0.92)",
-    borderRadius: 14,
-    paddingVertical: 10,
     alignItems: "center",
-    borderWidth: 1.5,
-    borderColor: "#C4B5FD",
+    justifyContent: "center",
+    borderRadius: 10,
+    paddingHorizontal: 8,
   },
   modeBtnOn: {
-    backgroundColor: "#6D28D9",
-    borderColor: "#6D28D9",
+    backgroundColor: "#fff",
   },
-  modeText: { fontWeight: "800", color: "#5B5675", fontSize: 13 },
-  modeTextOn: { color: "#fff" },
+  modeText: { fontWeight: "600", color: authLook.muted, fontSize: 14 },
+  modeTextOn: { color: authLook.ink, fontWeight: "700" },
   card: {
-    backgroundColor: "rgba(255,255,255,0.96)",
-    borderRadius: 28,
-    padding: 18,
-    gap: 10,
+    backgroundColor: authLook.card,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: "rgba(109,40,217,0.12)",
-    shadowColor: "#4C1D95",
-    shadowOpacity: 0.14,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 4,
+    borderColor: authLook.border,
   },
   welcome: {
-    fontSize: 22,
-    fontWeight: "800",
-    color: "#5B21B6",
-    textAlign: "center",
+    fontWeight: "700",
+    color: authLook.ink,
+    textAlign: "left",
   },
   welcomeSub: {
-    textAlign: "center",
-    color: "#1E3A8A",
-    fontWeight: "600",
-    fontSize: 12,
-    marginBottom: 4,
-    lineHeight: 17,
+    textAlign: "left",
+    color: authLook.muted,
+    fontWeight: "400",
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: -4,
   },
   inputRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#fff",
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: "#DDD6FE",
-    paddingHorizontal: 14,
-    minHeight: 50,
-  },
-  inputIcon: { marginRight: 8, fontSize: 16, color: "#7C3AED" },
-  input: { flex: 1, fontSize: 16, color: "#111827", paddingVertical: 10 },
-  inputPassword: { paddingRight: 4 },
-  eyeBtn: { paddingHorizontal: 6, paddingVertical: 4 },
-  eyeText: { fontSize: 16 },
-  messageBox: { gap: 4 },
-  hint: { color: "#7C3AED", fontWeight: "600", fontSize: 13 },
-  error: { color: "#B91C1C", fontWeight: "600", fontSize: 13 },
-  info: { color: "#5B5675", fontWeight: "600", fontSize: 13 },
-  loginBtn: {
-    marginTop: 2,
-    borderRadius: 999,
-    paddingVertical: 14,
-    paddingHorizontal: 18,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
+    backgroundColor: authLook.cream,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: authLook.border,
+    paddingHorizontal: 12,
     gap: 10,
   },
-  loginBtnText: { color: "#fff", fontWeight: "800", fontSize: 17 },
-  loginArrow: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: "rgba(255,255,255,0.25)",
-    alignItems: "center",
-    justifyContent: "center",
+  input: {
+    flex: 1,
+    fontSize: 15,
+    color: authLook.ink,
+    fontWeight: "500",
+    paddingVertical: 10,
   },
-  loginArrowText: { color: "#fff", fontWeight: "800" },
-  forgotBtn: { alignItems: "center", paddingVertical: 4 },
-  forgotText: { color: "#6D28D9", fontWeight: "700", fontSize: 14 },
-  orRow: { flexDirection: "row", alignItems: "center", gap: 8, marginVertical: 2 },
-  orLine: { flex: 1, height: 1, backgroundColor: "#E9D5FF" },
-  orBubble: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: "#F3E8FF",
+  inputPassword: { paddingRight: 4 },
+  eyeBtn: { paddingHorizontal: 4, paddingVertical: 4 },
+  messageBox: { gap: 2 },
+  hint: { color: authLook.parent, fontWeight: "600", fontSize: 13 },
+  error: { color: colors.danger, fontWeight: "600", fontSize: 13 },
+  info: { color: authLook.muted, fontWeight: "500", fontSize: 13 },
+  loginBtn: {
+    borderRadius: 12,
+    minHeight: 48,
     alignItems: "center",
     justifyContent: "center",
-  },
-  orText: { color: "#6B7280", fontWeight: "700", fontSize: 12 },
-  createBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    borderRadius: 999,
-    borderWidth: 2,
-    borderColor: "#7C3AED",
-    backgroundColor: "#fff",
-    paddingVertical: 12,
     paddingHorizontal: 16,
   },
-  createIcon: { fontSize: 14, color: "#7C3AED", fontWeight: "800" },
-  createText: { color: "#6D28D9", fontWeight: "800", fontSize: 15 },
-  featureRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    gap: 6,
-    marginTop: 4,
-    paddingHorizontal: 2,
-  },
-  featureItem: { flex: 1, alignItems: "center", gap: 4 },
-  featureIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
+  loginBtnText: { color: "#fff", fontWeight: "700", fontSize: 16 },
+  forgotBtn: { alignItems: "center", paddingVertical: 2 },
+  forgotText: { fontWeight: "600", fontSize: 13 },
+  orRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  orLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: authLook.border },
+  orText: { color: authLook.muted, fontWeight: "500", fontSize: 12 },
+  createBtn: {
     alignItems: "center",
     justifyContent: "center",
-    borderWidth: 2,
-    borderColor: "rgba(255,255,255,0.85)",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: authLook.border,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    backgroundColor: "#fff",
   },
-  featureGlyph: { fontSize: 20 },
-  featureLabel: {
-    textAlign: "center",
-    fontSize: 10,
-    fontWeight: "800",
-    color: "#1E3A8A",
-    lineHeight: 13,
-  },
+  createText: { fontWeight: "600", fontSize: 14 },
 });

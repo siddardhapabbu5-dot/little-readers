@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Alert,
-  Image,
   Platform,
   Pressable,
   StyleSheet,
@@ -11,12 +10,14 @@ import {
   View,
   type TextInput as TextInputType,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { CountryCode } from "libphonenumber-js";
+import { AuthShell } from "../components/auth/AuthShell";
+import { SiwiBrand } from "../components/auth/SiwiBrand";
 import { CountryCodePicker } from "../components/CountryCodePicker";
 import { EmailOtpVerify } from "../components/EmailOtpVerify";
-import { KeyboardAwareScroll } from "../components/keyboard";
 import { apiRequest, ApiError } from "../services/api";
 import { isValidEmail, routeForRole } from "../services/auth-errors";
 import {
@@ -25,6 +26,7 @@ import {
   saveToken,
   saveUser,
 } from "../services/secure";
+import { authLook } from "../components/auth/authLook";
 import { colors, radii } from "../theme";
 import {
   DEFAULT_COUNTRY_ISO,
@@ -39,15 +41,15 @@ type PublicPrivacy = {
   policy: { version: string; title: string; publicUrl?: string | null } | null;
 };
 
-const BG_BOTTOM = require("../assets/login-bottom-scene.jpg");
-
 export default function RegisterScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { height: winH } = useWindowDimensions();
+  const { height: winH, width: winW } = useWindowDimensions();
   const emailRef = useRef<TextInputType>(null);
   const passwordRef = useRef<TextInputType>(null);
   const mobileRef = useRef<TextInputType>(null);
+  const availableH = winH - insets.top - insets.bottom;
+  const formMax = Math.min(420, winW - 28);
 
   const [parentName, setParentName] = useState("");
   const [guardianEmail, setGuardianEmail] = useState("");
@@ -67,8 +69,6 @@ export default function RegisterScreen() {
   const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null);
   const emailVerified =
     Boolean(emailToken) && verifiedEmail === guardianEmail.trim().toLowerCase();
-
-  const bottomArtH = Math.max(100, Math.round(winH * 0.16));
 
   useEffect(() => {
     void apiRequest<PublicPrivacy>("/privacy/policy")
@@ -180,7 +180,7 @@ export default function RegisterScreen() {
           setError(msg);
           if (Platform.OS !== "web") {
             Alert.alert("Account already exists", msg, [
-              { text: "Go to login", onPress: () => router.replace("/login" as never) },
+              { text: "Go to login", onPress: () => router.replace("/login?mode=parent" as never) },
               { text: "OK" },
             ]);
           }
@@ -202,241 +202,239 @@ export default function RegisterScreen() {
     }
   }
 
-  return (
-    <View style={styles.root}>
-      <View style={styles.sky} />
-      <Image
-        source={BG_BOTTOM}
-        style={[styles.bottomArt, { height: bottomArtH }]}
-        resizeMode="cover"
-        accessibilityIgnoresInvertColors
-      />
+  const inputH = availableH < 700 ? 44 : 46;
 
-      <KeyboardAwareScroll
-          style={styles.flex}
-          contentContainerStyle={[
-            styles.content,
-            {
-              paddingTop: Math.max(insets.top, 12) + 8,
-              paddingBottom: Math.max(insets.bottom, 12) + bottomArtH + 24,
+  return (
+    <AuthShell
+      preferFitScreen
+      contentStyle={{
+        gap: 12,
+        maxWidth: formMax,
+        alignSelf: "center",
+        justifyContent: "flex-start",
+      }}
+    >
+      <View style={styles.topBar}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back to login"
+          onPress={() => router.replace("/login?mode=parent" as never)}
+          style={styles.backBtn}
+          hitSlop={8}
+        >
+          <Ionicons name="arrow-back" size={20} color={authLook.ink} />
+        </Pressable>
+        <SiwiBrand dense showSlogan={false} />
+        <View style={styles.backSpacer} />
+      </View>
+
+      <Text style={styles.title} accessibilityRole="header">
+        Create Parent Account
+      </Text>
+
+      <View style={[styles.card, { width: "100%", padding: 16, gap: 8 }]}>
+        <Text style={styles.label}>Parent / guardian full name</Text>
+        <View style={[styles.inputRow, { minHeight: inputH }]}>
+          <Ionicons name="person-outline" size={16} color={authLook.muted} />
+          <TextInput
+            style={styles.input}
+            value={parentName}
+            onChangeText={setParentName}
+            placeholder="Your name"
+            placeholderTextColor="#9CA3AF"
+            autoCapitalize="words"
+            returnKeyType="next"
+            blurOnSubmit={false}
+            onSubmitEditing={() => emailRef.current?.focus()}
+            editable={!loading}
+            accessibilityLabel="Parent or guardian full name"
+          />
+        </View>
+
+        <Text style={styles.label}>Parent / guardian email</Text>
+        <View style={[styles.inputRow, { minHeight: inputH }]}>
+          <Ionicons name="mail-outline" size={16} color={authLook.muted} />
+          <TextInput
+            ref={emailRef}
+            style={styles.input}
+            value={guardianEmail}
+            onChangeText={setGuardianEmail}
+            placeholder="parent@email.com"
+            placeholderTextColor="#9CA3AF"
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
+            textContentType="emailAddress"
+            returnKeyType="next"
+            blurOnSubmit={false}
+            onSubmitEditing={() => passwordRef.current?.focus()}
+            editable={!loading}
+            accessibilityLabel="Parent or guardian email"
+          />
+        </View>
+
+        {emailVerified ? (
+          <Text style={styles.verified}>Email verified</Text>
+        ) : (
+          <EmailOtpVerify
+            compact
+            email={guardianEmail}
+            purpose="REGISTER"
+            disabled={loading}
+            onVerified={(token) => {
+              setEmailToken(token);
+              setVerifiedEmail(guardianEmail.trim().toLowerCase());
+            }}
+            onAccountExists={() => {
+              const msg =
+                "This email is already registered. Log in, then add another child from Parent Home.";
+              setError(msg);
+              if (Platform.OS !== "web") {
+                Alert.alert("Account already exists", msg, [
+                  {
+                    text: "Go to login",
+                    onPress: () => router.replace("/login?mode=parent" as never),
+                  },
+                  { text: "OK" },
+                ]);
+              }
+            }}
+          />
+        )}
+
+        <Text style={styles.label}>Password</Text>
+        <View style={[styles.inputRow, { minHeight: inputH }]}>
+          <Ionicons name="lock-closed-outline" size={16} color={authLook.muted} />
+          <TextInput
+            ref={passwordRef}
+            style={[styles.input, { paddingRight: 4 }]}
+            value={password}
+            onChangeText={setPassword}
+            placeholder="At least 8 characters"
+            placeholderTextColor="#9CA3AF"
+            secureTextEntry={!showPassword}
+            textContentType="newPassword"
+            returnKeyType="next"
+            blurOnSubmit={false}
+            onSubmitEditing={() => mobileRef.current?.focus()}
+            editable={!loading}
+            accessibilityLabel="Password"
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={showPassword ? "Hide password" : "Show password"}
+            hitSlop={8}
+            onPress={() => setShowPassword((s) => !s)}
+            style={styles.eyeBtn}
+          >
+            <Ionicons
+              name={showPassword ? "eye-off-outline" : "eye-outline"}
+              size={18}
+              color={authLook.muted}
+            />
+          </Pressable>
+        </View>
+
+        <Text style={styles.label}>Mobile (optional)</Text>
+        <View style={[styles.inputRow, { minHeight: inputH }]}>
+          <CountryCodePicker
+            value={countryIso}
+            disabled={loading}
+            onChange={setCountryIso}
+          />
+          <TextInput
+            ref={mobileRef}
+            style={styles.input}
+            value={mobile}
+            onChangeText={(v) => setMobile(sanitizeNationalInput(v))}
+            placeholder="Leave blank if unsure"
+            placeholderTextColor="#9CA3AF"
+            keyboardType="phone-pad"
+            textContentType="telephoneNumber"
+            returnKeyType="done"
+            blurOnSubmit={false}
+            onSubmitEditing={() => void onRegister()}
+            editable={!loading}
+            accessibilityLabel="Mobile number (optional)"
+          />
+        </View>
+
+        <View style={styles.consentBox}>
+          {!privacyMeta?.published ? (
+            <Text style={styles.consentWarn} numberOfLines={2}>
+              {privacyMeta?.message ??
+                "Privacy Policy not published yet. Registration is disabled until an administrator publishes an approved policy."}
+            </Text>
+          ) : null}
+
+          <ConsentRow
+            dense
+            checked={acceptTerms}
+            onToggle={() => setAcceptTerms((v) => !v)}
+            disabled={loading || !privacyMeta?.published}
+            label="I accept the Terms of Service."
+            linkLabel="View"
+            onLink={() => router.push({ pathname: "/legal", params: { doc: "terms" } })}
+          />
+          <ConsentRow
+            dense
+            checked={acceptPrivacy}
+            onToggle={() => setAcceptPrivacy((v) => !v)}
+            disabled={loading || !privacyMeta?.published}
+            label={`I accept the Privacy Policy${
+              privacyMeta?.policy?.version ? ` (v${privacyMeta.policy.version})` : ""
+            }.`}
+            linkLabel="View"
+            onLink={() => router.push({ pathname: "/legal", params: { doc: "privacy" } })}
+          />
+          <ConsentRow
+            dense
+            checked={parentalConsent}
+            onToggle={() => setParentalConsent((v) => !v)}
+            disabled={loading || !privacyMeta?.published}
+            label="I am the parent/guardian and consent to manage my child’s account."
+          />
+        </View>
+
+        {(fieldHint || error || info) && (
+          <View
+            style={[styles.messageBox, error ? styles.messageBoxError : null]}
+            accessibilityRole="alert"
+            accessibilityLiveRegion="assertive"
+          >
+            {fieldHint ? <Text style={styles.hint} numberOfLines={2}>{fieldHint}</Text> : null}
+            {error ? <Text style={styles.error} numberOfLines={2}>{error}</Text> : null}
+            {info ? <Text style={styles.info} numberOfLines={2}>{info}</Text> : null}
+          </View>
+        )}
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Create parent account"
+          disabled={loading || !privacyMeta?.published || !emailVerified}
+          onPress={() => void onRegister()}
+          style={({ pressed }) => [
+            styles.primaryBtn,
+            (pressed || loading || !privacyMeta?.published || !emailVerified) && {
+              opacity: 0.6,
             },
           ]}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
         >
-          <Text style={styles.title} accessibilityRole="header">
-            Create parent account
+          <Text style={styles.primaryBtnText}>
+            {loading ? "Creating…" : "Create parent account"}
           </Text>
-          <Text style={styles.subtitle}>
-            Create the parent login first. After that, add your child and choose
-            their grade from Parent Home. Same account works on website and
-            mobile.
-          </Text>
+        </Pressable>
 
-          <View style={styles.card}>
-            <Text style={styles.label}>Parent / guardian full name</Text>
-            <View style={styles.inputRow}>
-              <TextInput
-                style={styles.input}
-                value={parentName}
-                onChangeText={setParentName}
-                placeholder="Your name"
-                placeholderTextColor="#9B8EC4"
-                autoCapitalize="words"
-                returnKeyType="next"
-                blurOnSubmit={false}
-                onSubmitEditing={() => emailRef.current?.focus()}
-                editable={!loading}
-                accessibilityLabel="Parent or guardian full name"
-              />
-            </View>
-
-            <Text style={styles.label}>Parent / guardian email</Text>
-            <View style={styles.inputRow}>
-              <TextInput
-                ref={emailRef}
-                style={styles.input}
-                value={guardianEmail}
-                onChangeText={setGuardianEmail}
-                placeholder="parent@email.com"
-                placeholderTextColor="#9B8EC4"
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="email-address"
-                textContentType="emailAddress"
-                returnKeyType="next"
-                blurOnSubmit={false}
-                onSubmitEditing={() => passwordRef.current?.focus()}
-                editable={!loading}
-                accessibilityLabel="Parent or guardian email"
-              />
-            </View>
-            {emailVerified ? (
-              <Text style={styles.verified}>✓ Email verified</Text>
-            ) : (
-              <EmailOtpVerify
-                email={guardianEmail}
-                purpose="REGISTER"
-                disabled={loading}
-                onVerified={(token) => {
-                  setEmailToken(token);
-                  setVerifiedEmail(guardianEmail.trim().toLowerCase());
-                }}
-                onAccountExists={() => {
-                  const msg =
-                    "This email is already registered. Log in, then add another child from Parent Home.";
-                  setError(msg);
-                  if (Platform.OS !== "web") {
-                    Alert.alert("Account already exists", msg, [
-                      { text: "Go to login", onPress: () => router.replace("/login" as never) },
-                      { text: "OK" },
-                    ]);
-                  }
-                }}
-              />
-            )}
-
-            <Text style={styles.label}>Password</Text>
-            <View style={styles.inputRow}>
-              <TextInput
-                ref={passwordRef}
-                style={[styles.input, { paddingRight: 8 }]}
-                value={password}
-                onChangeText={setPassword}
-                placeholder="At least 8 characters"
-                placeholderTextColor="#9B8EC4"
-                secureTextEntry={!showPassword}
-                textContentType="newPassword"
-                returnKeyType="next"
-                blurOnSubmit={false}
-                onSubmitEditing={() => mobileRef.current?.focus()}
-                editable={!loading}
-                accessibilityLabel="Password"
-              />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  showPassword ? "Hide password" : "Show password"
-                }
-                hitSlop={8}
-                onPress={() => setShowPassword((s) => !s)}
-                style={styles.eyeBtn}
-              >
-                <Text style={styles.eyeText}>{showPassword ? "🙈" : "👁"}</Text>
-              </Pressable>
-            </View>
-
-            <Text style={styles.label}>Mobile (optional, for contact only)</Text>
-            <View style={styles.inputRow}>
-              <CountryCodePicker
-                value={countryIso}
-                disabled={loading}
-                onChange={setCountryIso}
-              />
-              <TextInput
-                ref={mobileRef}
-                style={styles.input}
-                value={mobile}
-                onChangeText={(v) => setMobile(sanitizeNationalInput(v))}
-                placeholder="Leave blank if unsure"
-                placeholderTextColor="#9B8EC4"
-                keyboardType="phone-pad"
-                textContentType="telephoneNumber"
-                returnKeyType="done"
-                blurOnSubmit={false}
-                onSubmitEditing={() => void onRegister()}
-                editable={!loading}
-                accessibilityLabel="Mobile number (optional)"
-              />
-            </View>
-            <Text style={styles.fieldHelp}>
-              Optional. Do not reuse a number already linked to another Learn Wise
-              account.
-            </Text>
-
-            <View style={styles.consentBox}>
-              {!privacyMeta?.published ? (
-                <Text style={styles.consentWarn}>
-                  {privacyMeta?.message ??
-                    "Privacy Policy not published yet. Registration is disabled until an administrator publishes an approved policy."}
-                </Text>
-              ) : (
-                <Text style={styles.consentMeta}>
-                  Privacy Policy {privacyMeta.policy?.version}
-                  {privacyMeta.policy?.title
-                    ? ` · ${privacyMeta.policy.title}`
-                    : ""}
-                </Text>
-              )}
-
-              <ConsentRow
-                checked={acceptTerms}
-                onToggle={() => setAcceptTerms((v) => !v)}
-                disabled={loading || !privacyMeta?.published}
-                label="I accept the Terms of Service."
-                linkLabel="View Terms"
-                onLink={() => router.push({ pathname: "/legal", params: { doc: "terms" } })}
-              />
-              <ConsentRow
-                checked={acceptPrivacy}
-                onToggle={() => setAcceptPrivacy((v) => !v)}
-                disabled={loading || !privacyMeta?.published}
-                label={`I accept the Privacy Policy${
-                  privacyMeta?.policy?.version ? ` (version ${privacyMeta.policy.version})` : ""
-                }.`}
-                linkLabel="View Privacy Policy"
-                onLink={() => router.push({ pathname: "/legal", params: { doc: "privacy" } })}
-              />
-              <ConsentRow
-                checked={parentalConsent}
-                onToggle={() => setParentalConsent((v) => !v)}
-                disabled={loading || !privacyMeta?.published}
-                label="I confirm I am the parent/guardian and consent to manage my child’s learning account."
-              />
-            </View>
-
-            {(fieldHint || error || info) && (
-              <View
-                style={[styles.messageBox, error ? styles.messageBoxError : null]}
-                accessibilityRole="alert"
-                accessibilityLiveRegion="assertive"
-              >
-                {fieldHint ? (
-                  <Text style={styles.hint}>{fieldHint}</Text>
-                ) : null}
-                {error ? <Text style={styles.error}>{error}</Text> : null}
-                {info ? <Text style={styles.info}>{info}</Text> : null}
-              </View>
-            )}
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Create parent account"
-              disabled={loading || !privacyMeta?.published || !emailVerified}
-              onPress={() => void onRegister()}
-              style={({ pressed }) => [
-                styles.primaryBtn,
-                (pressed || loading || !privacyMeta?.published || !emailVerified) && {
-                  opacity: 0.6,
-                },
-              ]}
-            >
-              <Text style={styles.primaryBtnText}>
-                {loading ? "Creating…" : "Create parent account"}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Back to login"
-              onPress={() => router.replace("/login" as never)}
-              style={styles.softBtn}
-            >
-              <Text style={styles.softBtnText}>Already registered? Log in</Text>
-            </Pressable>
-          </View>
-      </KeyboardAwareScroll>
-    </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back to login"
+          onPress={() => router.replace("/login?mode=parent" as never)}
+          style={styles.softBtn}
+        >
+          <Text style={styles.softBtnText}>Already registered? Log in</Text>
+        </Pressable>
+      </View>
+    </AuthShell>
   );
 }
 
@@ -447,6 +445,7 @@ function ConsentRow({
   label,
   linkLabel,
   onLink,
+  dense,
 }: {
   checked: boolean;
   onToggle: () => void;
@@ -454,9 +453,10 @@ function ConsentRow({
   label: string;
   linkLabel?: string;
   onLink?: () => void;
+  dense?: boolean;
 }) {
   return (
-    <View style={styles.consentRow}>
+    <View style={[styles.consentRow, dense && { gap: 8 }]}>
       <Pressable
         accessibilityRole="checkbox"
         accessibilityState={{ checked, disabled: !!disabled }}
@@ -464,15 +464,23 @@ function ConsentRow({
         onPress={onToggle}
         style={styles.checkHit}
       >
-        <View style={[styles.checkbox, checked && styles.checkboxOn]}>
-          {checked ? <Text style={styles.checkMark}>✓</Text> : null}
+        <View
+          style={[
+            styles.checkbox,
+            dense && { width: 18, height: 18, borderRadius: 5 },
+            checked && styles.checkboxOn,
+          ]}
+        >
+          {checked ? (
+            <Text style={[styles.checkMark, dense && { fontSize: 10, lineHeight: 12 }]}>✓</Text>
+          ) : null}
         </View>
       </Pressable>
-      <View style={{ flex: 1, gap: 4 }}>
-        <Text style={styles.consentLabel}>{label}</Text>
+      <View style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }}>
+        <Text style={[styles.consentLabel, dense && { fontSize: 11, lineHeight: 14 }]}>{label}</Text>
         {linkLabel && onLink ? (
-          <Pressable onPress={onLink} disabled={disabled}>
-            <Text style={styles.consentLink}>{linkLabel}</Text>
+          <Pressable onPress={onLink} disabled={disabled} hitSlop={6}>
+            <Text style={[styles.consentLink, dense && { fontSize: 11 }]}>{linkLabel}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -481,160 +489,129 @@ function ConsentRow({
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: "#E8E2FF" },
-  sky: { ...StyleSheet.absoluteFillObject, backgroundColor: "#E8E2FF" },
-  bottomArt: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
+  topBar: {
     width: "100%",
-    opacity: 0.55,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
   },
-  flex: { flex: 1 },
-  content: {
-    paddingHorizontal: 20,
-    gap: 10,
+  backBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: "#fff",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: authLook.border,
   },
+  backSpacer: { width: 36 },
   title: {
-    fontSize: 26,
-    fontWeight: "800",
-    color: colors.primaryDark,
-    textAlign: "center",
-  },
-  subtitle: {
-    color: colors.textMuted,
-    textAlign: "center",
-    fontWeight: "600",
-    fontSize: 13,
-    marginBottom: 4,
+    fontSize: 20,
+    fontWeight: "700",
+    color: authLook.ink,
+    textAlign: "left",
+    width: "100%",
   },
   card: {
-    backgroundColor: "rgba(255,255,255,0.98)",
-    borderRadius: 24,
-    padding: 16,
-    gap: 8,
+    backgroundColor: authLook.card,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: "#fff",
-    zIndex: 2,
-    elevation: 4,
-    shadowColor: "#3D2E8A",
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
+    borderColor: authLook.border,
   },
   label: {
-    fontWeight: "700",
-    color: colors.primaryDark,
-    fontSize: 13,
-    marginTop: 4,
+    fontWeight: "600",
+    color: authLook.ink,
+    fontSize: 12,
+    marginTop: 2,
   },
   inputRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#F7F4FF",
-    borderRadius: radii.md,
-    borderWidth: 1.5,
-    borderColor: "#D8D0F5",
+    backgroundColor: authLook.cream,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: authLook.border,
     paddingHorizontal: 10,
-    minHeight: 44,
+    gap: 8,
   },
   input: {
     flex: 1,
-    color: colors.text,
+    color: authLook.ink,
     fontSize: 14,
-    fontWeight: "600",
+    fontWeight: "500",
     paddingVertical: 8,
     ...(Platform.OS === "web" ? ({ outlineStyle: "none" } as object) : null),
   },
   eyeBtn: {
-    minWidth: 40,
-    minHeight: 40,
+    minWidth: 32,
+    minHeight: 32,
     alignItems: "center",
     justifyContent: "center",
   },
-  eyeText: { fontSize: 16 },
   messageBox: {
-    backgroundColor: "#FFF7ED",
+    backgroundColor: "#F8FAFC",
     borderRadius: radii.sm,
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderWidth: 1,
-    borderColor: "#FED7AA",
+    borderColor: authLook.border,
     gap: 2,
-    marginTop: 4,
-  },
-  fieldHelp: {
-    color: colors.textMuted,
-    fontWeight: "600",
-    fontSize: 12,
-    marginTop: -4,
-    marginBottom: 2,
-  },
-  inputRowError: {
-    borderColor: colors.danger,
-    borderWidth: 2,
-  },
-  inlineError: {
-    color: colors.danger,
-    fontWeight: "800",
-    fontSize: 13,
-    lineHeight: 18,
   },
   messageBoxError: {
-    backgroundColor: "#FEE2E2",
-    borderColor: colors.danger,
-    borderWidth: 1,
+    backgroundColor: "#FEF2F2",
+    borderColor: "#FECACA",
   },
-  hint: { color: colors.accent, fontWeight: "700", fontSize: 12 },
-  verified: { color: colors.success, fontWeight: "800", fontSize: 13 },
-  error: { color: colors.danger, fontWeight: "700", fontSize: 12 },
-  info: { color: colors.primaryDark, fontWeight: "600", fontSize: 12 },
+  hint: { color: authLook.parent, fontWeight: "600", fontSize: 12 },
+  verified: { color: colors.success, fontWeight: "600", fontSize: 13 },
+  error: { color: colors.danger, fontWeight: "600", fontSize: 12 },
+  info: { color: authLook.muted, fontWeight: "500", fontSize: 12 },
   primaryBtn: {
-    marginTop: 8,
-    backgroundColor: colors.primary,
-    borderRadius: radii.pill,
-    minHeight: 46,
+    marginTop: 4,
+    borderRadius: 12,
+    minHeight: 48,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
+    backgroundColor: authLook.parent,
   },
-  primaryBtnText: { color: "#fff", fontWeight: "800", fontSize: 15 },
+  primaryBtnText: { color: "#fff", fontWeight: "700", fontSize: 15 },
   softBtn: {
     alignItems: "center",
-    paddingVertical: 10,
-    minHeight: 40,
+    paddingVertical: 6,
+    minHeight: 28,
   },
-  softBtnText: { color: colors.primary, fontWeight: "700", fontSize: 14 },
+  softBtnText: { color: authLook.parent, fontWeight: "600", fontSize: 13 },
   consentBox: {
-    marginTop: 8,
-    gap: 10,
-    backgroundColor: "rgba(255,255,255,0.72)",
-    borderRadius: radii.md,
-    padding: 12,
+    marginTop: 4,
+    gap: 8,
+    backgroundColor: "#F8FAFC",
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     borderWidth: 1,
-    borderColor: "#D8CFF5",
+    borderColor: authLook.border,
   },
-  consentWarn: { color: colors.danger, fontWeight: "700", fontSize: 12, lineHeight: 17 },
-  consentMeta: { color: colors.primaryDark, fontWeight: "700", fontSize: 12 },
+  consentWarn: { color: colors.danger, fontWeight: "600", fontSize: 12, lineHeight: 16 },
   consentRow: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
-  checkHit: { paddingTop: 2 },
+  checkHit: { paddingTop: 1 },
   checkbox: {
-    width: 22,
-    height: 22,
+    width: 20,
+    height: 20,
     borderRadius: 6,
-    borderWidth: 2,
-    borderColor: colors.primary,
+    borderWidth: 1.5,
+    borderColor: authLook.border,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#fff",
   },
-  checkboxOn: { backgroundColor: colors.primary },
-  checkMark: { color: "#fff", fontWeight: "900", fontSize: 12, lineHeight: 14 },
-  consentLabel: { color: colors.text, fontSize: 12, lineHeight: 17, fontWeight: "600" },
+  checkboxOn: { backgroundColor: authLook.parent, borderColor: authLook.parent },
+  checkMark: { color: "#fff", fontWeight: "700", fontSize: 11, lineHeight: 13 },
+  consentLabel: { color: authLook.ink, fontSize: 12, lineHeight: 16, fontWeight: "500" },
   consentLink: {
-    color: colors.primary,
-    fontWeight: "800",
+    color: authLook.parent,
+    fontWeight: "600",
     fontSize: 12,
     textDecorationLine: "underline",
   },

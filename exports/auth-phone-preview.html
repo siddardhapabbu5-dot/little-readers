@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LearnWise – Plain Auth Preview</title>
+  <style>
+    :root {
+      --ink:#1F2937; --muted:#6B7280; --cream:#F8FAFC; --border:#E5E7EB;
+      --s:#E11D48; --i1:#D97706; --w:#16A34A; --i2:#2563EB;
+      --purple:#5B5BD6; --student:#EA580C; --parent:#2563EB;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Segoe UI,system-ui,sans-serif;background:#111827;color:#fff;padding:24px 16px 40px}
+    h1{text-align:center;font-size:20px;margin:0 0 6px}
+    .note{text-align:center;color:#9CA3AF;font-size:13px;margin-bottom:22px}
+    .phones{display:flex;flex-wrap:wrap;gap:24px;justify-content:center}
+    .phone{width:320px;background:#0B1220;border-radius:36px;padding:12px;box-shadow:0 20px 48px rgba(0,0,0,.45)}
+    .phone h2{margin:0 0 10px;text-align:center;font-size:13px;color:#D1D5DB;font-weight:600}
+    .screen{height:640px;border-radius:28px;overflow:hidden;background:linear-gradient(180deg,#F0F7FF 0%,#FFFFFF 100%)}
+    .content{height:100%;padding:28px 18px 16px;display:flex;flex-direction:column;align-items:center;gap:18px}
+    .brand{display:flex;flex-direction:column;align-items:center;gap:4px}
+    .brand-row{display:flex;align-items:baseline;gap:8px}
+    .siwi{font-size:34px;font-weight:800;letter-spacing:.3px}
+    .siwi .a{color:var(--s)}.siwi .b{color:var(--i1)}.siwi .c{color:var(--w)}.siwi .d{color:var(--i2)}
+    .lw{color:var(--purple);font-weight:700;font-size:14px}
+    .slogan{color:var(--muted);font-weight:500;font-size:11px}
+    .stack{width:100%;display:flex;flex-direction:column;gap:12px}
+    .modes{display:flex;width:100%;background:#EEF2F7;border-radius:12px;padding:4px}
+    .mode{flex:1;text-align:center;padding:10px 4px;border-radius:10px;font-weight:600;font-size:13px;color:var(--muted)}
+    .mode.on{background:#fff;color:var(--ink);font-weight:700}
+    .card{width:100%;background:#fff;border:1px solid var(--border);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px}
+    .title{font-weight:700;color:var(--ink);font-size:18px}
+    .sub{color:var(--muted);font-size:12px;font-weight:400;line-height:1.4;margin-top:-4px}
+    .field{display:flex;align-items:center;gap:10px;background:var(--cream);border:1px solid var(--border);border-radius:12px;padding:12px;color:var(--muted);font-size:13px;font-weight:500}
+    .btn{display:flex;align-items:center;justify-content:center;border-radius:12px;min-height:48px;color:#fff;font-weight:700;font-size:15px}
+    .btn.s{background:var(--student)}
+    .btn.p{background:var(--parent)}
+    .link{text-align:center;font-weight:600;font-size:13px;margin:2px 0}
+    .link.s{color:var(--student)}.link.p{color:var(--parent)}
+    .or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;font-weight:500}
+    .or .l{flex:1;height:1px;background:var(--border)}
+    .create{border:1px solid var(--border);border-radius:12px;text-align:center;padding:12px;font-weight:600;font-size:13px;background:#fff}
+    .create.s{color:var(--student)}.create.p{color:var(--parent)}
+    .top{width:100%;display:flex;align-items:center;justify-content:space-between}
+    .back{width:36px;height:36px;border-radius:10px;background:#fff;border:1px solid var(--border);display:grid;place-items:center;color:var(--ink);font-weight:700}
+    .otp{background:#fff;border:1px solid var(--parent);color:var(--parent);border-radius:12px;text-align:center;font-weight:600;font-size:12px;padding:10px}
+    .consent{background:#F8FAFC;border:1px solid var(--border);border-radius:12px;padding:10px;font-size:11px;color:var(--ink);font-weight:500;line-height:1.5}
+    .label{font-size:12px;font-weight:600;color:var(--ink)}
+    .tiny{text-align:center;color:var(--parent);font-weight:600;font-size:12px;margin-top:2px}
+    .page-title{width:100%;text-align:left;font-size:18px;font-weight:700;color:var(--ink)}
+  </style>
+</head>
+<body>
+  <h1>Plain auth design — phone sample</h1>
+  <p class="note">Clean layout only. No meadow, characters, or feature icons. Reload Expo on phone to match.</p>
+  <div class="phones">
+    <div class="phone">
+      <h2>1 · Student Login</h2>
+      <div class="screen">
+        <div class="content">
+          <div class="brand">
+            <div class="brand-row"><div class="siwi"><span class="a">S</span><span class="b">i</span><span class="c">w</span><span class="d">i</span></div><div class="lw">LearnWise</div></div>
+            <div class="slogan">Read · Spell · Learn · Succeed</div>
+          </div>
+          <div class="stack">
+            <div class="modes"><div class="mode on">Student</div><div class="mode">Parent</div></div>
+            <div class="card">
+              <div class="title">Student login</div>
+              <div class="sub">Sign in with your Student ID and password.</div>
+              <div class="field">Student ID (e.g. LWXXXXXXXX)</div>
+              <div class="field">Enter your password</div>
+              <div class="btn s">Log In</div>
+              <div class="link s">Forgot password?</div>
+              <div class="or"><span class="l"></span>or<span class="l"></span></div>
+              <div class="create s">Create Student Account</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="phone">
+      <h2>2 · Parent Login</h2>
+      <div class="screen">
+        <div class="content">
+          <div class="brand">
+            <div class="brand-row"><div class="siwi"><span class="a">S</span><span class="b">i</span><span class="c">w</span><span class="d">i</span></div><div class="lw">LearnWise</div></div>
+            <div class="slogan">Read · Spell · Learn · Succeed</div>
+          </div>
+          <div class="stack">
+            <div class="modes"><div class="mode">Student</div><div class="mode on">Parent</div></div>
+            <div class="card">
+              <div class="title">Parent login</div>
+              <div class="sub">Sign in with your parent email to manage kids and progress.</div>
+              <div class="field">Enter your email address</div>
+              <div class="field">Enter your password</div>
+              <div class="btn p">Log In</div>
+              <div class="link p">Forgot password?</div>
+              <div class="or"><span class="l"></span>or<span class="l"></span></div>
+              <div class="create p">Create New Account</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="phone">
+      <h2>3 · Create Parent Account</h2>
+      <div class="screen">
+        <div class="content" style="gap:12px;padding-top:18px">
+          <div class="top">
+            <div class="back">←</div>
+            <div class="brand-row" style="gap:6px"><div class="siwi" style="font-size:24px"><span class="a">S</span><span class="b">i</span><span class="c">w</span><span class="d">i</span></div><div class="lw" style="font-size:12px">LearnWise</div></div>
+            <div style="width:36px"></div>
+          </div>
+          <div class="page-title">Create Parent Account</div>
+          <div class="card" style="gap:8px">
+            <div class="label">Parent / guardian full name</div>
+            <div class="field">Your name</div>
+            <div class="label">Parent / guardian email</div>
+            <div class="field">parent@email.com</div>
+            <div class="otp">Send verification code</div>
+            <div class="label">Password</div>
+            <div class="field">At least 8 characters</div>
+            <div class="label">Mobile (optional)</div>
+            <div class="field">Leave blank if unsure</div>
+            <div class="consent">
+              ☐ I accept the Terms of Service.<br>
+              ☐ I accept the Privacy Policy.<br>
+              ☐ I am the parent/guardian and consent to manage my child’s account.
+            </div>
+            <div class="btn p">Create parent account</div>
+            <div class="tiny">Already registered? Log in</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

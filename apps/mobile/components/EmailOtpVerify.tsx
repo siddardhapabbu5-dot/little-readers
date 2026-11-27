@@ -16,6 +16,7 @@ export function EmailOtpVerify({
   disabled,
   onVerified,
   onAccountExists,
+  compact = false,
 }: {
   email: string;
   purpose: Purpose;
@@ -23,6 +24,8 @@ export function EmailOtpVerify({
   onVerified: (verificationToken: string) => void;
   /** REGISTER only: email already has a parent account. */
   onAccountExists?: () => void;
+  /** UI density only — same send/verify API behaviour. */
+  compact?: boolean;
 }) {
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -111,14 +114,19 @@ export function EmailOtpVerify({
 
   const locked = disabled || busy;
 
+  const btnMinH = compact ? 36 : 44;
+  const inputMinH = compact ? 36 : 44;
+
   return (
-    <View style={styles.wrap}>
+    <View style={[styles.wrap, compact && { gap: 4 }]}>
       {codeSent ? (
         <>
-          <Text style={styles.label}>6-digit code sent to {sentTo}</Text>
-          <View style={styles.inputRow}>
+          <Text style={[styles.label, compact && { fontSize: 11 }]} numberOfLines={1}>
+            6-digit code sent to {sentTo}
+          </Text>
+          <View style={[styles.inputRow, { minHeight: inputMinH }]}>
             <TextInput
-              style={styles.input}
+              style={[styles.input, compact && { fontSize: 16, paddingVertical: 4, letterSpacing: 4 }]}
               value={code}
               onChangeText={(v) => {
                 setCode(v.replace(/\D/g, "").slice(0, 6));
@@ -135,25 +143,33 @@ export function EmailOtpVerify({
               onSubmitEditing={() => void verify()}
             />
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Verify code"
-            disabled={locked}
-            onPress={() => void verify()}
-            style={({ pressed }) => [styles.primaryBtn, (pressed || locked) && { opacity: 0.85 }]}
-          >
-            <Text style={styles.primaryBtnText}>{busy ? "Please wait…" : "Verify"}</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            disabled={locked || resendIn > 0}
-            onPress={() => void send()}
-            style={styles.linkBtn}
-          >
-            <Text style={[styles.linkText, (locked || resendIn > 0) && { opacity: 0.6 }]}>
-              {resendIn > 0 ? `Resend code in ${resendIn}s` : "Resend code"}
-            </Text>
-          </Pressable>
+          <View style={compact ? styles.verifyRow : undefined}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Verify code"
+              disabled={locked}
+              onPress={() => void verify()}
+              style={({ pressed }) => [
+                styles.primaryBtn,
+                { minHeight: btnMinH, flex: compact ? 1 : undefined },
+                (pressed || locked) && { opacity: 0.85 },
+              ]}
+            >
+              <Text style={[styles.primaryBtnText, compact && { fontSize: 13 }]}>
+                {busy ? "Please wait…" : "Verify"}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={locked || resendIn > 0}
+              onPress={() => void send()}
+              style={[styles.linkBtn, compact && { paddingVertical: 2, minHeight: 24 }]}
+            >
+              <Text style={[styles.linkText, compact && { fontSize: 12 }, (locked || resendIn > 0) && { opacity: 0.6 }]}>
+                {resendIn > 0 ? `Resend ${resendIn}s` : "Resend code"}
+              </Text>
+            </Pressable>
+          </View>
         </>
       ) : (
         <Pressable
@@ -163,20 +179,22 @@ export function EmailOtpVerify({
           onPress={() => void send()}
           style={({ pressed }) => [
             styles.secondaryBtn,
+            { minHeight: btnMinH },
             (pressed || locked || resendIn > 0) && { opacity: 0.85 },
           ]}
         >
-          <Text style={styles.secondaryBtnText}>
+          <Text style={[styles.secondaryBtnText, compact && { fontSize: 13 }]}>
             {busy
               ? "Sending…"
               : resendIn > 0
                 ? `Send code in ${resendIn}s`
-                : "Send verification code"}
+                : "✈  Send verification code"}
           </Text>
         </Pressable>
       )}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-      {info ? <Text style={styles.info}>{info}</Text> : null}
+      {error ? <Text style={[styles.error, compact && { fontSize: 11 }]} numberOfLines={compact ? 2 : undefined}>{error}</Text> : null}
+      {info && !compact ? <Text style={styles.info}>{info}</Text> : null}
+      {info && compact ? <Text style={[styles.info, { fontSize: 11 }]} numberOfLines={1}>{info}</Text> : null}
     </View>
   );
 }
@@ -213,7 +231,7 @@ const styles = StyleSheet.create({
   },
   primaryBtnText: { color: "#fff", fontWeight: "800", fontSize: 15 },
   secondaryBtn: {
-    backgroundColor: "#fff",
+    backgroundColor: "#F8F5FF",
     borderWidth: 2,
     borderColor: colors.primary,
     borderRadius: radii.pill,
@@ -222,7 +240,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: 16,
   },
-  secondaryBtnText: { color: colors.primaryDark, fontWeight: "800", fontSize: 14 },
+  secondaryBtnText: { color: colors.primary, fontWeight: "800", fontSize: 14 },
+  verifyRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   linkBtn: { alignSelf: "center", paddingVertical: 4, minHeight: 28, justifyContent: "center" },
   linkText: { color: colors.primary, fontWeight: "700", fontSize: 13 },
   error: { color: colors.danger, fontWeight: "700", fontSize: 12 },

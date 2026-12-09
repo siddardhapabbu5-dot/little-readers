@@ -146,7 +146,9 @@ export default function DevicesScreen() {
             <Title>Device management</Title>
             <Text style={styles.note}>
               Each student learns on ONE phone. Logging out does not release it — only a
-              parent or admin can move a student to a new phone.
+              parent or admin can move a student to a new phone. If Device history shows
+              Chrome/Web, use Move to this phone here so the Google Play app becomes the
+              learning device (subscriptions and progress stay the same).
             </Text>
             <ErrorText>{error}</ErrorText>
             {notice ? <Text style={styles.notice}>✅ {notice}</Text> : null}
@@ -246,14 +248,26 @@ export default function DevicesScreen() {
                     {device
                       ? isThisPhone
                         ? "This phone is already the learning phone. To move to another phone, open this screen on the new phone."
-                        : "Lost or replaced phone? Do this on the NEW phone: the old phone is released and this phone becomes the learning phone."
+                        : /web|chrome|firefox|safari|edge/i.test(
+                              `${device.platform} ${device.deviceLabel || ""}`
+                            )
+                          ? "This student is still locked to Chrome/Web. Tap Move to this phone to authorize Android as the learning device. Progress and subscription are kept."
+                          : "Lost or replaced phone? Do this on the NEW phone: the old phone is released and this phone becomes the learning phone."
                       : `Lock ${child.displayName} to the phone you are holding right now.`}
                   </Text>
                   {!isThisPhone ? (
                     <>
                       <Field label="Reason" value={reason} onChangeText={setReason} />
                       <PrimaryButton
-                        label={device ? "Move to this phone" : "Register this phone"}
+                        label={
+                          device
+                            ? /web|chrome|firefox|safari|edge/i.test(
+                                `${device.platform} ${device.deviceLabel || ""}`
+                              )
+                              ? "Move Chrome → this phone"
+                              : "Move to this phone"
+                            : "Register this phone"
+                        }
                         onPress={confirmMove}
                         loading={busy}
                       />

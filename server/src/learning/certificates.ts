@@ -165,8 +165,52 @@ export async function assertParentOwnsChild(parentId: string, childId: string, r
   if (!child) throw new AppError("Child not found", 404);
 }
 
+/** Issue any missing certificate for topics fully answered correctly. Idempotent; safe on every read. */
+export async function backfillChildCertificates(childId: string) {
+  // Backfill any 100%-mastered topic whose certificate wasn't issued yet (e.g. Fruits and Vegetables).
+  const existing = await prisma.certificate.findMany({
+    where: { childId, categoryId: { not: null } },
+    select: { categoryId: true },
+  });
+  const haveCatIds = new Set(existing.map((r) => r.categoryId).filter((id): id is string => Boolean(id)));
+
+  const learned = await prisma.questionAttempt.findMany({
+    where: { isCorrect: true, session: { childId } },
+    select: { wordId: true },
+    distinct: ["wordId"],
+  });
+  if (learned.length > 0) {
+    const words = await prisma.vocabularyWord.findMany({
+      where: { id: { in: learned.map((l) => l.wordId) }, isActive: true },
+      select: { categoryId: true },
+    });
+    const learnedByCat = new Map<string, number>();
+    for (const w of words) {
+      if (!haveCatIds.has(w.categoryId)) {
+        learnedByCat.set(w.categoryId, (learnedByCat.get(w.categoryId) ?? 0) + 1);
+      }
+    }
+    const candidateCatIds = [...learnedByCat.keys()];
+    if (candidateCatIds.length > 0) {
+      const cats = await prisma.learningCategory.findMany({
+        where: { id: { in: candidateCatIds } },
+        select: { id: true, _count: { select: { words: { where: { isActive: true } } } } },
+      });
+      for (const c of cats) {
+        if (c._count.words > 0 && (learnedByCat.get(c.id) ?? 0) >= c._count.words) {
+          await issueCertificateIfMastered(childId, c.id).catch((err) => {
+            console.error("[certificates] backfill failed", childId, c.id, err);
+            return null;
+          });
+        }
+      }
+    }
+  }
+}
+
 export async function listChildCertificates(parentId: string, childId: string, role?: string) {
   await assertParentOwnsChild(parentId, childId, role);
+  await backfillChildCertificates(childId);
   const rows = await prisma.certificate.findMany({
     where: { childId, categoryId: { not: null } },
     orderBy: { issuedAt: "desc" },

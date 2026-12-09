@@ -113,7 +113,21 @@ export default function ChildSetupScreen() {
       const user = await getUser<{ role: string }>();
       const isStaff = user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
       // Staff practice accounts skip checkout — learning is unlocked without a plan.
-      // Parents: Subscription status+plan → Continue → Agreements+Pay → backend verify → receipt.
+      // Play tester Parents (PLAY_TESTER_PARENT_EMAILS) claim free grade access, then Parent home.
+      // Other Parents: Subscription → Continue → Agreements+Pay → backend verify → receipt.
+      if (!isStaff) {
+        const tester = await apiRequest<{ eligible: boolean }>(
+          "/subscriptions/play-tester/status"
+        ).catch(() => null);
+        if (tester?.eligible) {
+          await apiRequest("/subscriptions/play-tester/claim", {
+            method: "POST",
+            body: JSON.stringify({ childId: id }),
+          });
+          router.replace("/parent");
+          return;
+        }
+      }
       router.replace(isStaff ? "/parent" : "/subscription?setup=1");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not register the phone");

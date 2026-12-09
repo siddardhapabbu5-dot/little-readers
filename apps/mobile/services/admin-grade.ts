@@ -1,7 +1,8 @@
 /** Learn Wise product grades as admin content grades (GRADE_n ↔ LEVEL_n). School grades G1–G12 are not content grades. */
 export const ADMIN_PRODUCT_GRADES = [
   { code: "GRADE_1", levelCode: "LEVEL_1", number: 1, ages: "1–3" },
-  { code: "GRADE_2", levelCode: "LEVEL_2", number: 2, ages: "4–6" },
+  /** Product Grade 2 maps to school Grades 4–6 curriculum bands (not ages 4–6). */
+  { code: "GRADE_2", levelCode: "LEVEL_2", number: 2, ages: "school 4–6" },
   { code: "GRADE_3", levelCode: "LEVEL_3", number: 3, ages: "7–9" },
   { code: "GRADE_4", levelCode: "LEVEL_4", number: 4, ages: "10–12" },
 ] as const;

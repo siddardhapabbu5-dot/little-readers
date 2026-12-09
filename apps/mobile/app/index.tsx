@@ -49,7 +49,12 @@ export default function Index() {
         } else {
           const me = await apiRequest<AuthUser>("/auth/me", { mobile: false });
           await saveUser(me);
-          setHref(routeForRole(me.role));
+          // Public `/app` entry is Student/Parent login — staff resume via /siwi-ops or /admin.
+          if (me.role === "ADMIN" || me.role === "SUPER_ADMIN") {
+            setHref("/login");
+          } else {
+            setHref(routeForRole(me.role));
+          }
         }
       } catch (err) {
         if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
@@ -63,8 +68,12 @@ export default function Index() {
           await clearSession();
           setHref(String(loginHref));
         } else {
-          // Offline / transient: use last verified cached role.
-          setHref(routeForRole(cached.role));
+          // Offline / transient: use last verified cached role (still keep /app off Admin hub).
+          if (cached.role === "ADMIN" || cached.role === "SUPER_ADMIN") {
+            setHref("/login");
+          } else {
+            setHref(routeForRole(cached.role));
+          }
         }
       }
       setReady(true);

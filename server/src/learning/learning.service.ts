@@ -6,7 +6,11 @@ import type {
 import { AppError } from "../lib/errors.js";
 import { prisma } from "../lib/prisma.js";
 import { resolveAlphabetEmoji } from "../vocab-import/alphabet-emoji.js";
-import { assertStudentDeviceAllowed } from "../devices/device.service.js";
+import {
+  assertStudentDeviceAllowed,
+  ensureStudentSelfDevice,
+} from "../devices/device.service.js";
+import { assertStudentSessionDevice } from "../student-auth/student-session.service.js";
 import {
   assertChildGradeAccess,
   assertSameGrade,
@@ -337,12 +341,14 @@ function buildQuestions(selected: SessionWord[], pool: SessionWord[]) {
         id: word.id,
         text: word.text,
         emoji: liveEmoji(word.text, word.emoji),
+        imageUrl: word.imageUrl,
         correct: true,
       },
       ...distractors.map((d) => ({
         id: d.id,
         text: d.text,
         emoji: liveEmoji(d.text, d.emoji),
+        imageUrl: d.imageUrl,
         correct: false,
       })),
     ]).map((opt, i) => ({
@@ -350,6 +356,7 @@ function buildQuestions(selected: SessionWord[], pool: SessionWord[]) {
       wordId: opt.id,
       text: opt.text,
       emoji: opt.emoji,
+      imageUrl: opt.imageUrl ?? null,
       isCorrect: opt.correct,
     }));
 
@@ -447,6 +454,7 @@ export async function startLearningSession(
     enforceDevice?: boolean;
     /** Optional Architecture B student session id (accepted; reserved for auditing). */
     studentSessionId?: string;
+    platform?: string;
   },
   role?: string
 ) {
@@ -473,7 +481,23 @@ export async function startLearningSession(
         400
       );
     }
-    await assertStudentDeviceAllowed(input.childId, mobile.installationId);
+    if (mobile.studentSessionId) {
+      // Architecture B Student JWT: session device is source of truth; heal
+      // StudentDevice if Parent revoke / missed login bind left a gap.
+      await assertStudentSessionDevice(
+        input.childId,
+        mobile.studentSessionId,
+        mobile.installationId
+      );
+      await ensureStudentSelfDevice({
+        childId: input.childId,
+        actorId: mobile.studentSessionId,
+        installationId: mobile.installationId,
+        platform: mobile.platform || "android",
+      });
+    } else {
+      await assertStudentDeviceAllowed(input.childId, mobile.installationId);
+    }
   }
 
   const activityMode = normalizeActivityMode(input.activityMode);

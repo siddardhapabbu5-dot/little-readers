@@ -22,11 +22,14 @@ if (!src456 || !src712) {
 const outDir = path.resolve(outArg ?? path.join(here, "../../docs/curriculum"));
 const drafts = JSON.parse(readFileSync(path.join(here, "../prisma/data/curriculum-draft-words.json"), "utf8"));
 
-/** Age → child grade (LEVEL) and group. Grade 2 keeps its existing local group labels. */
+/**
+ * School grade (from Grade_4_5_6 / Grades_7_12 source sheets) → product LEVEL + group.
+ * Learn Wise Grade 2 = school Grades 4–6 (not age 4–6).
+ */
 const AGE_MAP = {
-  4: { level: "LEVEL_2", group: "C", label: "Group C – English Topics Set 1" },
-  5: { level: "LEVEL_2", group: "D", label: "Group D – English Topics Set 2" },
-  6: { level: "LEVEL_2", group: "E", label: "Group E – English Topics Set 3" },
+  4: { level: "LEVEL_2", group: "C", label: "Group C – School Grade 4" },
+  5: { level: "LEVEL_2", group: "D", label: "Group D – School Grade 5" },
+  6: { level: "LEVEL_2", group: "E", label: "Group E – School Grade 6" },
   7: { level: "LEVEL_3", group: "C", label: "Group C – Age 7 Topics" },
   8: { level: "LEVEL_3", group: "D", label: "Group D – Age 8 Topics" },
   9: { level: "LEVEL_3", group: "E", label: "Group E – Age 9 Topics" },
@@ -36,7 +39,7 @@ const AGE_MAP = {
 };
 
 const LEVEL_LABEL = {
-  LEVEL_2: "Grade 2 – Ages 4–6",
+  LEVEL_2: "Grade 2 – School Grades 4–6",
   LEVEL_3: "Grade 3 – Ages 7–9",
   LEVEL_4: "Grade 4 – Ages 10–12",
 };

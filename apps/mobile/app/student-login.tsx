@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -20,6 +21,7 @@ import {
   saveToken,
   saveUser,
 } from "../services/secure";
+import { buildActiveChildAfterStudentLogin } from "../services/student-active-child";
 import { colors, radii } from "../theme";
 
 /**
@@ -63,8 +65,10 @@ export default function StudentLoginScreen() {
           studentLoginId: id,
           password,
           installationId,
-          platform: "android",
-          deviceName: "Learn Wise Mobile",
+          // Must be real platform: web must not claim "android" (that occupied the device slot).
+          platform: Platform.OS,
+          deviceName:
+            Platform.OS === "web" ? "Learn Wise Web" : "Learn Wise Mobile",
         },
         timeoutMs: LOGIN_REQUEST_TIMEOUT_MS,
         mobile: false,
@@ -77,18 +81,12 @@ export default function StudentLoginScreen() {
         name: data.student.displayName,
         role: "STUDENT",
       } as never);
-      const seated = data.student.hasLearningSeat ?? false;
-      await saveActiveChild({
-        id: data.student.childId,
-        displayName: data.student.displayName,
-        birthYear: 2000,
-        level: "LEVEL_1",
-        levelId: data.student.levelId ?? null,
-        hasLearningSeat: seated,
-      });
+      // Resolve LEVEL_* from access / levelId — never hardcode LEVEL_1 for graded students.
+      const activeChild = await buildActiveChildAfterStudentLogin(data.student);
+      await saveActiveChild(activeChild);
       if (data.student.mustChangePassword) {
         router.replace("/student-change-password" as never);
-      } else if (!seated) {
+      } else if (!activeChild.hasLearningSeat) {
         router.replace("/subscription" as never);
       } else {
         router.replace("/(tabs)/home" as never);
@@ -158,13 +156,15 @@ export default function StudentLoginScreen() {
         </View>
 
         <Pressable onPress={() => router.replace("/login" as never)} style={styles.linkWrap}>
-          <Text style={styles.link}>Parent / Admin email login</Text>
+          <Text style={styles.link}>Parent email login</Text>
         </Pressable>
         <Pressable
-          onPress={() => router.push("/student-register" as never)}
+          onPress={() => router.push("/register" as never)}
           style={styles.linkWrap}
+          accessibilityRole="button"
+          accessibilityLabel="Create Parent Account"
         >
-          <Text style={styles.link}>New student? Register with email</Text>
+          <Text style={styles.link}>Need a parent account? Register</Text>
         </Pressable>
       </KeyboardAwareScroll>
     </View>

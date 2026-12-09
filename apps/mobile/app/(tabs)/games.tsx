@@ -23,12 +23,14 @@ import { isOn, startActivity, useActivities } from "../../services/activities";
 import { canOpenChallengeWorld } from "../../services/challenge-world-visibility";
 import { contentMaxWidth } from "../../services/layout";
 import { openLearningActivity, resolveChildLevel } from "../../services/learning-nav";
+import { resolveStudentLevelKey } from "../../services/student-level-resolve";
 import { colors, radii, shadow } from "../../theme";
 
 type ChildRow = {
   id: string;
   displayName: string;
   level?: string;
+  levelId?: string | null;
   hasLearningSeat?: boolean;
   learnWiseGrade?: { levelCode: string; gradeLabel: string } | null;
 };
@@ -79,12 +81,36 @@ export default function GamesTab() {
           setChild(active);
 
           if (active) {
-            const levelKey =
-              active.learnWiseGrade?.levelCode ??
-              resolveChildLevel(
-                active.level ?? "",
-                await apiRequest<Parameters<typeof resolveChildLevel>[1]>("/learning/levels")
-              );
+            const catalog = await apiRequest<
+              {
+                id?: string;
+                code: string;
+                label?: string | null;
+                sortOrder?: number;
+                wordCount?: number;
+              }[]
+            >("/learning/levels");
+            const levelKey = resolveStudentLevelKey(active, catalog, resolveChildLevel);
+            if (
+              levelKey &&
+              (active.level !== levelKey || active.learnWiseGrade?.levelCode !== levelKey)
+            ) {
+              const meta = catalog.find((l) => l.code === levelKey);
+              const healed = {
+                ...active,
+                level: levelKey,
+                learnWiseGrade: {
+                  levelCode: levelKey,
+                  gradeLabel:
+                    active.learnWiseGrade?.gradeLabel ||
+                    meta?.label?.split(" – ")[0] ||
+                    levelKey,
+                },
+              };
+              active = healed;
+              await saveActiveChild(healed);
+              setChild(healed);
+            }
             const curriculum = await apiRequest<{ groups: Group[]; access: GradeAccess | null }>(
               `/learning/levels/${encodeURIComponent(levelKey)}/groups?childId=${encodeURIComponent(active.id)}`
             );

@@ -24,7 +24,7 @@ async function main() {
       label: "Grade 2",
       ageMin: 4,
       ageMax: 6,
-      description: "Grade 2 vocabulary band",
+      description: "Grade 2 — school Grades 4–6 English topics",
     },
     {
       code: "LEVEL_3",
@@ -116,9 +116,12 @@ async function main() {
         sortOrder: 1,
         ageMin: 4,
         ageMax: 6,
+        startGrade: 4,
+        endGrade: 6,
         kind: "GRADE_BAND" as const,
         gradeId: gradeByCode.GRADE_2,
-        description: "Grade 2 — vocabulary via dictionary approval",
+        description:
+          "Grade 2 — school Grades 4–6 English topics (curriculum workbook)",
       },
       {
         code: "LEVEL_3",

@@ -41,6 +41,7 @@ import {
   getCertificate,
   listChildCertificates,
 } from "./certificates.js";
+import { buildCertificatePdfBuffer } from "./certificate-pdf-buffer.js";
 import { prisma } from "../lib/prisma.js";
 import { AppError } from "../lib/errors.js";
 import type { NextFunction, Response } from "express";
@@ -393,6 +394,7 @@ learningRouter.post(
             installationId,
             enforceDevice,
             studentSessionId: student.sessionId,
+            platform: clientPlatform || undefined,
           }
         );
         const status = data.resumed ? 200 : 201;
@@ -562,6 +564,33 @@ learningRouter.get("/certificates/:id", async (req: AuthenticatedRequest, res, n
       actorRole(req)
     );
     res.status(200).json({ data });
+  } catch (error) {
+    next(error);
+  }
+});
+
+learningRouter.get("/certificates/:id/pdf", async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const cert = await getCertificate(
+      actorParentId(req),
+      String(req.params.id),
+      actorRole(req)
+    );
+    const pdf = buildCertificatePdfBuffer({
+      appName: cert.appName,
+      certificateNo: cert.certificateNo,
+      title: cert.title,
+      childName: cert.childName,
+      categoryLabel: cert.category?.label ?? cert.title,
+      wordCount: cert.category?.wordCount ?? null,
+      issuedAt: cert.issuedAt,
+    });
+    const safeNo = cert.certificateNo.replace(/[^A-Za-z0-9_-]/g, "");
+    const filename = `LearnWise-Certificate-${safeNo || cert.id}.pdf`;
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Cache-Control", "private, max-age=300");
+    res.status(200).send(pdf);
   } catch (error) {
     next(error);
   }

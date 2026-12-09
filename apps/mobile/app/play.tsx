@@ -32,6 +32,10 @@ import { displayEmoji } from "../services/emoji";
 import { speakWord } from "../services/speech";
 import { playWordSound, prefetchWordAudio } from "../services/word-audio";
 import { getActiveChild } from "../services/secure";
+import {
+  ensureStudentDeviceBound,
+  isDeviceRegistrationError,
+} from "../services/student-device";
 import { colors, radii, shadow } from "../theme";
 
 function listenSpellQuestionCount(levelCode?: string | null): number {
@@ -156,16 +160,51 @@ export default function PlayScreen() {
             ? active.level
             : "LEVEL_1");
         const questionCount = listenSpellQuestionCount(levelCode);
-        const data = await apiRequest<SessionPayload>("/learning/sessions", {
-          method: "POST",
-          body: JSON.stringify({
-            childId: params.childId,
-            questionCount,
-            ...(params.lessonId
-              ? { lessonId: params.lessonId, resume: true }
-              : { categoryId: params.categoryId, resume: params.fresh !== "1" }),
-          }),
-        });
+        // Student Architecture B: bind this phone before session start so a
+        // missed Learn-focus register (older APK) or revoked device gap heals.
+        try {
+          await ensureStudentDeviceBound();
+        } catch (bindErr) {
+          // DEVICE_ALREADY_REGISTERED must surface; other bind failures may
+          // still be healed by the learning session path — continue once.
+          if (
+            bindErr instanceof ApiError &&
+            (bindErr.code === "DEVICE_ALREADY_REGISTERED" ||
+              (bindErr.details &&
+                typeof bindErr.details === "object" &&
+                "code" in bindErr.details &&
+                String((bindErr.details as { code?: string }).code) ===
+                  "DEVICE_ALREADY_REGISTERED"))
+          ) {
+            throw bindErr;
+          }
+        }
+
+        const startBody = {
+          childId: params.childId,
+          questionCount,
+          ...(params.lessonId
+            ? { lessonId: params.lessonId, resume: true }
+            : { categoryId: params.categoryId, resume: params.fresh !== "1" }),
+        };
+
+        let data: SessionPayload;
+        try {
+          data = await apiRequest<SessionPayload>("/learning/sessions", {
+            method: "POST",
+            body: JSON.stringify(startBody),
+          });
+        } catch (startErr) {
+          if (isDeviceRegistrationError(startErr)) {
+            await ensureStudentDeviceBound();
+            data = await apiRequest<SessionPayload>("/learning/sessions", {
+              method: "POST",
+              body: JSON.stringify(startBody),
+            });
+          } else {
+            throw startErr;
+          }
+        }
         // Ensure Symbol emoji from A–Z sheets always render for parent/kid play.
         const questions = data.questions.map((q) => ({
           ...q,

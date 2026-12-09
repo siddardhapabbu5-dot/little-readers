@@ -21,6 +21,8 @@ const NETWORK =
   "Unable to connect. Please check your internet connection and try again.";
 const DEVICE_CONFLICT =
   "This account is already active on another device. Use that device, or complete a device transfer from the approved device. Learn Wise allows one active parent device at a time.";
+const STUDENT_DEVICE_TRANSFER_REQUIRED =
+  "This student is already registered on another device (often Chrome/Web). Ask a parent to open Device management on this Android phone and tap Move to this phone, then sign in again. Your progress stays saved.";
 const SESSION_REVOKED =
   "You've been signed out because this account was opened on another device.";
 const TIMEOUT = "The sign-in request timed out. Please try again.";
@@ -73,6 +75,7 @@ export function friendlyAuthError(err: unknown): string {
     if (code === "STUDENT_ID_UNKNOWN") return UNKNOWN_STUDENT_ID;
     if (code === "STUDENT_PASSWORD_INVALID") return INVALID_PASSWORD;
     if (code === "SESSION_CONFLICT") return DEVICE_CONFLICT;
+    if (code === "DEVICE_ALREADY_REGISTERED") return STUDENT_DEVICE_TRANSFER_REQUIRED;
     if (code === "SESSION_REVOKED") return SESSION_REVOKED;
     if (code === "NETWORK_UNAVAILABLE" || code === "REQUEST_TIMEOUT" || apiErr.status === 0) {
       return code === "REQUEST_TIMEOUT" ? TIMEOUT : NETWORK;

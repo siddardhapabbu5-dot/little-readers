@@ -13,6 +13,7 @@ import { MIX_MODES } from "@little-readers/shared";
 import { prisma } from "../lib/prisma.js";
 import { AppError } from "../lib/errors.js";
 import { effectiveLevelForChild, productLevelLabel } from "./grade-access.js";
+import { backfillChildCertificates } from "./certificates.js";
 
 /** Calendar day bounds in Asia/Kolkata (IST). Kept local to avoid circular imports. */
 function kolkataDayBounds(now = new Date()) {
@@ -605,6 +606,10 @@ export async function getChildProgressDashboard(
       ? Math.round((totalCorrectAttempts / totalAttempts) * 100)
       : 0;
 
+  // Rewards screen reads this route: issue any missing topic certificate first (e.g. Fruits and Vegetables).
+  await backfillChildCertificates(childId).catch((err) => {
+    console.error("[progress] certificate backfill failed", childId, err);
+  });
   const gradeLevel = await effectiveLevelForChild(childId);
   const [mixedAgg, certificateRows, levelCategories, dailyChallenge] = await Promise.all([
     prisma.learningSession.aggregate({

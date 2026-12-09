@@ -2,7 +2,7 @@ import type { SpeakProfile } from "./speech";
 
 /**
  * Child-facing look per Learn Wise grade. Grade 1 (live) has no entry and keeps the existing UI.
- * Grade 2 = ages 4–6 (playful), Grade 3 = 7–9 (explorer), Grade 4 = 10–12 (calm study).
+ * Grade 2 = school Grades 4–6 English progression; Grade 3 = 7–9; Grade 4 = 10–12.
  */
 export type GradeTheme = {
   levelCode: "LEVEL_2" | "LEVEL_3" | "LEVEL_4";
@@ -16,7 +16,7 @@ export type GradeTheme = {
   cardColor: string;
   titleSize: number;
   symbolSize: number;
-  /** Grade 2 shows big symbols and short text; older grades show the conversation line on each card. */
+  /** Older grades show the conversation line on each card. */
   showConversationOnCard: boolean;
   voice: SpeakProfile;
   topicWord: string;
@@ -26,20 +26,20 @@ export type GradeTheme = {
 const THEMES: Record<GradeTheme["levelCode"], GradeTheme> = {
   LEVEL_2: {
     levelCode: "LEVEL_2",
-    name: "Playground",
-    bannerTitle: "Let's talk and play!",
-    bannerBody: "Pick a picture, listen, then say it with me.",
-    bannerEmoji: "🎈",
-    bannerColor: "#FFE8A3",
-    accent: "#FF8A3D",
-    accentSoft: "#FFF1E3",
+    name: "Pathway",
+    bannerTitle: "Build school English skills",
+    bannerBody: "Work through Grades 4, 5 and 6 topics — read, listen, then practise.",
+    bannerEmoji: "📚",
+    bannerColor: "#E8F4FF",
+    accent: "#2563EB",
+    accentSoft: "#EFF6FF",
     cardColor: "#FFFFFF",
-    titleSize: 18,
-    symbolSize: 54,
-    showConversationOnCard: false,
-    voice: "kid",
+    titleSize: 16,
+    symbolSize: 40,
+    showConversationOnCard: true,
+    voice: "default",
     topicWord: "Topic",
-    playLabel: "Play word games",
+    playLabel: "Practise vocabulary",
   },
   LEVEL_3: {
     levelCode: "LEVEL_3",

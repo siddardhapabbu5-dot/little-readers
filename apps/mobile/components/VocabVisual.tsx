@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
-import { Image, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import {
+  Image,
+  StyleSheet,
+  Text,
+  View,
+  type ImageSourcePropType,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 import { playOptionVisual } from "../services/emoji";
 import { hasPilot3dImage } from "../services/pilot-3d";
 import { colors } from "../theme";
@@ -9,7 +17,7 @@ type Props = {
   emoji?: string | null;
   letter?: string | null;
   text?: string | null;
-  /** Enables staging Batch D1 text-free 3D overlay when a pilot asset exists. */
+  /** Enables staging Batch D1 / local Grade 2 overlay when a mapped asset exists. */
   wordId?: string | null;
   size?: number;
   accessibilityLabel?: string;
@@ -17,18 +25,19 @@ type Props = {
   /**
    * Listen MCQ: crop the lower band of educational PNGs that print the word on the asset.
    * Does not change source media files. Ignored when a text-free pilot 3D image is active.
+   * Applied for local Grade 2 cards (they include printed word labels).
    */
   hideAnswerBand?: boolean;
   /**
    * Listen MCQ: prefer emoji over flashcard PNGs that print the answer word in the artwork.
-   * Images remain unused here only; topic / teach screens still show full pictures.
    * Ignored when a text-free pilot 3D image is active (show the pilot picture).
+   * Still applies to local Grade 2 labeled cards.
    */
   preferEmoji?: boolean;
 };
 
 /**
- * Child-facing vocab picture: remote image with emoji / letter fallback.
+ * Child-facing vocab picture: local Grade 2 / remote image with emoji / letter fallback.
  * Used by Listen, Matching, Spell prompts, and topic preview.
  */
 export function VocabVisual({
@@ -46,19 +55,29 @@ export function VocabVisual({
   const visual = playOptionVisual({ imageUrl, emoji, letter, text, wordId });
   const [failed, setFailed] = useState(false);
   const usingPilot = hasPilot3dImage(wordId);
+  // D1 (Grade 1) and D2 (Grade 2 TYPES_OF_NOUNS) are text-free pilot stills — not interactive 3D.
+  const usingPilotPath =
+    usingPilot ||
+    /\/media\/vocab\/pilot\/batch-d[12]\//i.test(visual.imageUrl || imageUrl || "");
+  const imageSource: ImageSourcePropType | null = visual.imageSource
+    ? visual.imageSource
+    : visual.imageUrl
+      ? { uri: visual.imageUrl }
+      : null;
 
   useEffect(() => {
     setFailed(false);
-  }, [visual.imageUrl, visual.emoji, visual.letter]);
+  }, [visual.imageUrl, visual.imageSource, visual.emoji, visual.letter]);
 
   const emojiCandidate =
     visual.emoji && visual.emoji !== "🔤" ? visual.emoji : emoji && emoji !== "🔤" ? emoji : null;
   // Pilot 3D assets are text-free — always prefer the picture over emoji hide.
-  const forceEmoji = !usingPilot && preferEmoji && Boolean(emojiCandidate);
-  const showImage = !forceEmoji && visual.kind === "image" && visual.imageUrl && !failed;
+  // Grade 2 remediation cards print the word — keep preferEmoji / crop behavior.
+  const forceEmoji = !usingPilotPath && preferEmoji && Boolean(emojiCandidate);
+  const showImage = !forceEmoji && visual.kind === "image" && imageSource && !failed;
   const label = accessibilityLabel || text || visual.letter;
   const radius = Math.max(10, size / 6);
-  const cropBand = hideAnswerBand && !usingPilot;
+  const cropBand = hideAnswerBand && !usingPilotPath;
 
   if (showImage) {
     if (cropBand) {
@@ -77,9 +96,8 @@ export function VocabVisual({
           accessibilityLabel={label}
         >
           <Image
-            source={{ uri: visual.imageUrl! }}
+            source={imageSource!}
             style={{
-              // Scale up and crop the lower flashcard band (printed word + meaning).
               width: size,
               height: Math.round(size * 1.42),
               marginTop: -Math.round(size * 0.06),
@@ -92,7 +110,7 @@ export function VocabVisual({
     }
     return (
       <Image
-        source={{ uri: visual.imageUrl! }}
+        source={imageSource!}
         style={[{ width: size, height: size, borderRadius: radius }, style as object]}
         resizeMode="contain"
         accessibilityLabel={label}

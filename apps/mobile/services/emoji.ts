@@ -1,4 +1,7 @@
-import { resolveVocabImageUrl } from "./pilot-3d";
+import type { ImageSourcePropType } from "react-native";
+import { getGrade2AcceptedImageUrl } from "./grade2-accepted-images";
+import { getGrade2LocalImageSource, hasGrade2LocalImage } from "./grade2-local-images";
+import { getPilot3dBatchD2ImageUrl, getPilot3dImageUrl } from "./pilot-3d";
 
 /**
  * Excel A–Z sheets often store private font glyphs that render as □ on phones.
@@ -35,25 +38,116 @@ export function displayEmoji(raw?: string | null, fallback = "🔤"): string {
   return hasEmoji ? s : fallback;
 }
 
-/** Picture for Listen / Matching: image URL, real emoji, or first-letter tile. */
+export type PlayOptionVisual = {
+  kind: "image" | "emoji" | "letter";
+  /** Remote https URL when using network/pilot/accepted media. */
+  imageUrl: string | null;
+  /** Bundled Metro require() source for local Grade 2 (or similar) assets. */
+  imageSource: ImageSourcePropType | null;
+  letter: string;
+  emoji: string;
+  /** True when the active image is a local Grade 2 remediation asset. */
+  usingGrade2Local: boolean;
+};
+
+/**
+ * Picture for Listen / Matching.
+ * Priority: G1 D1 → G2 D2 → G2 local 140 PNG → G2 accepted 910 JPG (LAN) → legacy URL → emoji → letter.
+ * Missing map entries never substitute another word's image.
+ */
 export function playOptionVisual(opt: {
   text?: string | null;
   emoji?: string | null;
   imageUrl?: string | null;
   letter?: string | null;
-  /** When set, staging Batch D1 may overlay a text-free 3D pilot asset (no DB write). */
+  /** When set, may overlay pilot / local / accepted Grade 2 art (no DB write). */
   wordId?: string | null;
-}) {
-  const imageUrl = resolveVocabImageUrl(opt.wordId, opt.imageUrl);
+}): PlayOptionVisual {
   const letter = (
     opt.letter ||
     (opt.text ?? "").trim().charAt(0) ||
     "?"
   ).toUpperCase();
   const emoji = displayEmoji(opt.emoji, "");
-  if (imageUrl) return { kind: "image" as const, imageUrl, letter, emoji: emoji || "🔤" };
-  if (emoji && !isGenericPlaceholderEmoji(emoji)) {
-    return { kind: "emoji" as const, imageUrl: null, letter, emoji };
+
+  const d1 = getPilot3dImageUrl(opt.wordId);
+  if (d1) {
+    return {
+      kind: "image",
+      imageUrl: d1,
+      imageSource: null,
+      letter,
+      emoji: emoji || "🔤",
+      usingGrade2Local: false,
+    };
   }
-  return { kind: "letter" as const, imageUrl: null, letter, emoji: "🔤" };
+
+  const d2 = getPilot3dBatchD2ImageUrl(opt.wordId);
+  if (d2) {
+    return {
+      kind: "image",
+      imageUrl: d2,
+      imageSource: null,
+      letter,
+      emoji: emoji || "🔤",
+      usingGrade2Local: false,
+    };
+  }
+
+  if (hasGrade2LocalImage(opt.wordId)) {
+    const src = getGrade2LocalImageSource(opt.wordId);
+    if (src) {
+      return {
+        kind: "image",
+        imageUrl: null,
+        imageSource: src,
+        letter,
+        emoji: emoji || "🔤",
+        usingGrade2Local: true,
+      };
+    }
+  }
+
+  const accepted = getGrade2AcceptedImageUrl(opt.wordId);
+  if (accepted) {
+    return {
+      kind: "image",
+      imageUrl: accepted,
+      imageSource: null,
+      letter,
+      emoji: emoji || "🔤",
+      usingGrade2Local: false,
+    };
+  }
+
+  const legacy = opt.imageUrl?.trim() || null;
+  if (legacy && /^https?:\/\//i.test(legacy)) {
+    return {
+      kind: "image",
+      imageUrl: legacy,
+      imageSource: null,
+      letter,
+      emoji: emoji || "🔤",
+      usingGrade2Local: false,
+    };
+  }
+
+  if (emoji && !isGenericPlaceholderEmoji(emoji)) {
+    return {
+      kind: "emoji",
+      imageUrl: null,
+      imageSource: null,
+      letter,
+      emoji,
+      usingGrade2Local: false,
+    };
+  }
+  return {
+    kind: "letter",
+    imageUrl: null,
+    imageSource: null,
+    letter,
+    emoji: "🔤",
+    usingGrade2Local: false,
+  };
 }

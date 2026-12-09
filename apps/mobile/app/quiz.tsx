@@ -19,6 +19,10 @@ import { ChallengePointsEarned, type ChallengeResult } from "../components/Chall
 import { ApiError } from "../services/api";
 import { apiRequest, isPreviewChild } from "../services/learning-session";
 import { ROLE_SETS } from "../services/auth-errors";
+import {
+  ensureStudentDeviceBound,
+  isDeviceRegistrationError,
+} from "../services/student-device";
 import { VocabVisual } from "../components/VocabVisual";
 import { displayEmoji } from "../services/emoji";
 import { speakWord } from "../services/speech";
@@ -91,17 +95,46 @@ export default function QuizScreen() {
       setLoading(true);
       try {
         if (!params.childId || (!params.categoryId && !params.mix)) throw new Error("Missing params");
-        const data = await apiRequest<SessionPayload>("/learning/sessions", {
-          method: "POST",
-          body: JSON.stringify({
-            childId: params.childId,
-            ...(params.mix ? { mix: params.mix } : { categoryId: params.categoryId }),
-            activityMode: "QUIZ",
-            questionCount: 8,
-            resume: false,
-            ...(params.surprise === "1" ? { surprise: true } : {}),
-          }),
-        });
+        try {
+          await ensureStudentDeviceBound();
+        } catch (bindErr) {
+          if (
+            bindErr instanceof ApiError &&
+            (bindErr.code === "DEVICE_ALREADY_REGISTERED" ||
+              (bindErr.details &&
+                typeof bindErr.details === "object" &&
+                "code" in bindErr.details &&
+                String((bindErr.details as { code?: string }).code) ===
+                  "DEVICE_ALREADY_REGISTERED"))
+          ) {
+            throw bindErr;
+          }
+        }
+        const startBody = {
+          childId: params.childId,
+          ...(params.mix ? { mix: params.mix } : { categoryId: params.categoryId }),
+          activityMode: "QUIZ" as const,
+          questionCount: 8,
+          resume: false,
+          ...(params.surprise === "1" ? { surprise: true } : {}),
+        };
+        let data: SessionPayload;
+        try {
+          data = await apiRequest<SessionPayload>("/learning/sessions", {
+            method: "POST",
+            body: JSON.stringify(startBody),
+          });
+        } catch (startErr) {
+          if (isDeviceRegistrationError(startErr)) {
+            await ensureStudentDeviceBound();
+            data = await apiRequest<SessionPayload>("/learning/sessions", {
+              method: "POST",
+              body: JSON.stringify(startBody),
+            });
+          } else {
+            throw startErr;
+          }
+        }
         setSession({
           ...data,
           questions: data.questions.map((q) => ({

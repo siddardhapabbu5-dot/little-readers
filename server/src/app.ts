@@ -11,6 +11,11 @@ import { apiRouter } from "./routes/index.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const VOCAB_MEDIA = path.resolve(__dirname, "../storage/vocab-media");
+/** Local QA: serve Grade 2 accepted flat JPGs (910) without copying/compressing originals. */
+const GRADE2_ACCEPTED_MEDIA = path.resolve(
+  __dirname,
+  "../../exports/grade2-free-3d-images"
+);
 
 export function createApp() {
   const app = express();
@@ -100,6 +105,14 @@ export function createApp() {
     res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
     next();
   });
+  // More specific mount first: 910 accepted Grade 2 JPGs from exports/ (LAN QA).
+  app.use(
+    "/media/vocab/grade2-accepted",
+    express.static(GRADE2_ACCEPTED_MEDIA, {
+      fallthrough: true,
+      maxAge: env.NODE_ENV === "production" ? "1d" : 0,
+    })
+  );
   app.use(
     "/media/vocab",
     express.static(VOCAB_MEDIA, {

@@ -1,3 +1,4 @@
+import { ADMIN_LOGIN_PATH } from "./admin-login-path";
 import { apiRequest } from "./api";
 import { resolveLoginHrefAfterSessionClear } from "./login-intent";
 import {
@@ -44,7 +45,7 @@ export async function logoutAndClearSession(): Promise<string> {
       loginHref = await resolveLoginHrefAfterSessionClear("PARENT");
     } else if (user?.role === "ADMIN" || user?.role === "SUPER_ADMIN") {
       await saveLastLoginMode("admin");
-      loginHref = "/login?mode=admin";
+      loginHref = ADMIN_LOGIN_PATH;
     }
   } finally {
     await clearSession();

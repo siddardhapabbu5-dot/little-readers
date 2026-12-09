@@ -16,7 +16,7 @@ function homeGradeLabel(input: {
 }
 
 assert.equal(gradeTheme("LEVEL_1"), null, "Grade 1 keeps legacy Home UI (no theme entry)");
-assert.equal(gradeTheme("LEVEL_2")?.name, "Playground");
+assert.equal(gradeTheme("LEVEL_2")?.name, "Pathway");
 assert.equal(gradeTheme("LEVEL_3")?.name, "Explorer");
 assert.equal(gradeTheme("LEVEL_4")?.name, "Studio");
 assert.equal(gradeTheme(null), null);
@@ -37,7 +37,7 @@ assert.equal(
 assert.equal(homeGradeLabel({}), "Grade 1");
 
 // Theme selection must follow the child's level code, not a hardcoded Grade 4.
-assert.equal(gradeTheme("LEVEL_2")?.bannerTitle.includes("talk"), true);
+assert.equal(gradeTheme("LEVEL_2")?.bannerTitle.includes("school English"), true);
 assert.equal(gradeTheme("LEVEL_4")?.bannerTitle.includes("skills"), true);
 
 console.log("grade-home.test.ts: ok");

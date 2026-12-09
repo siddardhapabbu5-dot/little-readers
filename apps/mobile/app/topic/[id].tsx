@@ -2,9 +2,11 @@ import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { AuthGate } from "../../components/AuthGate";
 import { ErrorText, SoftButton } from "../../components/ui";
 import { IconButton, KidsHeader, SkyBackground } from "../../components/kids";
 import { apiRequest, ApiError } from "../../services/api";
+import { ROLE_SETS } from "../../services/auth-errors";
 import { displayEmoji } from "../../services/emoji";
 import { gradeTheme } from "../../services/grade-theme";
 import { speakWord } from "../../services/speech";
@@ -80,96 +82,98 @@ export default function TopicScreen() {
   const sayCount = Object.values(said).filter(Boolean).length;
 
   return (
-    <SkyBackground>
-      <SafeAreaView style={styles.safe} edges={["top"]}>
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          <KidsHeader
-            left={<IconButton emoji="←" onPress={() => router.back()} />}
-            title={theme ? `${theme.topicWord}` : "Topic"}
-          />
-          {loading ? <ActivityIndicator color={accent} /> : null}
-          <ErrorText>{error}</ErrorText>
+    <AuthGate roles={ROLE_SETS.kidsLearning}>
+      <SkyBackground>
+        <SafeAreaView style={styles.safe} edges={["top"]}>
+          <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+            <KidsHeader
+              left={<IconButton emoji="←" onPress={() => router.back()} />}
+              title={theme ? `${theme.topicWord}` : "Topic"}
+            />
+            {loading ? <ActivityIndicator color={accent} /> : null}
+            <ErrorText>{error}</ErrorText>
 
-          {cat ? (
-            <>
-              <View style={[styles.hero, { backgroundColor: accentSoft }, shadow.soft]}>
-                <Text style={{ fontSize: (theme?.symbolSize ?? 48) + 16 }}>{displayEmoji(cat.symbol || cat.emoji)}</Text>
-                <Text style={styles.heroTitle}>{cat.categoryName}</Text>
-                <Text style={styles.heroMeta}>{cat.wordCount} key words</Text>
-              </View>
-
-              {cat.dailyConversation ? (
-                <View style={[styles.card, shadow.soft]}>
-                  <Text style={[styles.cardLabel, { color: accent }]}>💬 Daily conversation</Text>
-                  <Text style={styles.cardText}>{cat.dailyConversation}</Text>
-                  <ListenButton text={cat.dailyConversation} voice={voice} accent={accent} />
+            {cat ? (
+              <>
+                <View style={[styles.hero, { backgroundColor: accentSoft }, shadow.soft]}>
+                  <Text style={{ fontSize: (theme?.symbolSize ?? 48) + 16 }}>{displayEmoji(cat.symbol || cat.emoji)}</Text>
+                  <Text style={styles.heroTitle}>{cat.categoryName}</Text>
+                  <Text style={styles.heroMeta}>{cat.wordCount} key words</Text>
                 </View>
-              ) : null}
 
-              {cat.exampleSentence ? (
-                <View style={[styles.card, shadow.soft]}>
-                  <Text style={[styles.cardLabel, { color: accent }]}>✏️ Example sentence</Text>
-                  <Text style={styles.cardText}>{cat.exampleSentence}</Text>
-                  <View style={styles.row}>
-                    <ListenButton text={cat.exampleSentence} voice={voice} accent={accent} />
-                    <Pressable
-                      onPress={() => setSaid((s) => ({ ...s, example: true }))}
-                      accessibilityRole="button"
-                      style={[styles.sayBtn, { borderColor: accent }, said.example && { backgroundColor: accentSoft }]}
-                    >
-                      <Text style={[styles.sayText, { color: accent }]}>{said.example ? "🌟 Well said!" : "🗣️ I said it!"}</Text>
-                    </Pressable>
+                {cat.dailyConversation ? (
+                  <View style={[styles.card, shadow.soft]}>
+                    <Text style={[styles.cardLabel, { color: accent }]}>💬 Daily conversation</Text>
+                    <Text style={styles.cardText}>{cat.dailyConversation}</Text>
+                    <ListenButton text={cat.dailyConversation} voice={voice} accent={accent} />
                   </View>
-                  <Text style={styles.hint}>Listen, then say it out loud yourself.</Text>
-                </View>
-              ) : null}
+                ) : null}
 
-              <Text style={[styles.section, { color: accent }]}>Key words</Text>
-              {data!.words.map((w) => (
-                <View key={w.id} style={[styles.wordCard, shadow.soft]}>
-                  <Text style={styles.wordEmoji}>{displayEmoji(w.emoji)}</Text>
-                  <View style={{ flex: 1, gap: 3 }}>
-                    <Text style={styles.word}>{w.word}</Text>
-                    <Text style={styles.meaning}>{w.simpleMeaning}</Text>
-                    {w.exampleSentence ? <Text style={styles.example}>“{w.exampleSentence}”</Text> : null}
+                {cat.exampleSentence ? (
+                  <View style={[styles.card, shadow.soft]}>
+                    <Text style={[styles.cardLabel, { color: accent }]}>✏️ Example sentence</Text>
+                    <Text style={styles.cardText}>{cat.exampleSentence}</Text>
                     <View style={styles.row}>
-                      <ListenButton text={w.exampleSentence ? `${w.word}. ${w.exampleSentence}` : w.word} voice={voice} accent={accent} />
+                      <ListenButton text={cat.exampleSentence} voice={voice} accent={accent} />
                       <Pressable
-                        onPress={() => setSaid((s) => ({ ...s, [w.id]: true }))}
+                        onPress={() => setSaid((s) => ({ ...s, example: true }))}
                         accessibilityRole="button"
-                        style={[styles.sayBtn, { borderColor: accent }, said[w.id] && { backgroundColor: accentSoft }]}
+                        style={[styles.sayBtn, { borderColor: accent }, said.example && { backgroundColor: accentSoft }]}
                       >
-                        <Text style={[styles.sayText, { color: accent }]}>{said[w.id] ? "🌟" : "🗣️ Say it"}</Text>
+                        <Text style={[styles.sayText, { color: accent }]}>{said.example ? "🌟 Well said!" : "🗣️ I said it!"}</Text>
                       </Pressable>
                     </View>
+                    <Text style={styles.hint}>Listen, then say it out loud yourself.</Text>
                   </View>
-                </View>
-              ))}
+                ) : null}
 
-              <Text style={styles.hint}>
-                {sayCount ? `You practised ${sayCount} time${sayCount === 1 ? "" : "s"} — great speaking!` : "Tap Listen, then say each word with me."}
-              </Text>
+                <Text style={[styles.section, { color: accent }]}>Key words</Text>
+                {data!.words.map((w) => (
+                  <View key={w.id} style={[styles.wordCard, shadow.soft]}>
+                    <Text style={styles.wordEmoji}>{displayEmoji(w.emoji)}</Text>
+                    <View style={{ flex: 1, gap: 3 }}>
+                      <Text style={styles.word}>{w.word}</Text>
+                      <Text style={styles.meaning}>{w.simpleMeaning}</Text>
+                      {w.exampleSentence ? <Text style={styles.example}>“{w.exampleSentence}”</Text> : null}
+                      <View style={styles.row}>
+                        <ListenButton text={w.exampleSentence ? `${w.word}. ${w.exampleSentence}` : w.word} voice={voice} accent={accent} />
+                        <Pressable
+                          onPress={() => setSaid((s) => ({ ...s, [w.id]: true }))}
+                          accessibilityRole="button"
+                          style={[styles.sayBtn, { borderColor: accent }, said[w.id] && { backgroundColor: accentSoft }]}
+                        >
+                          <Text style={[styles.sayText, { color: accent }]}>{said[w.id] ? "🌟" : "🗣️ Say it"}</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  </View>
+                ))}
 
-              {childId && cat.wordCount > 0 ? (
-                <Pressable
-                  onPress={() =>
-                    router.push({
-                      pathname: "/category-play",
-                      params: { categoryId: cat.id, childId, title: cat.categoryName, emoji: cat.symbol || cat.emoji },
-                    })
-                  }
-                  accessibilityRole="button"
-                  style={({ pressed }) => [styles.play, { backgroundColor: accent, opacity: pressed ? 0.85 : 1 }]}
-                >
-                  <Text style={styles.playText}>🎮 {theme?.playLabel ?? "Play"}</Text>
-                </Pressable>
-              ) : null}
-              <SoftButton label="Back to topics" onPress={() => router.back()} />
-            </>
-          ) : null}
-        </ScrollView>
-      </SafeAreaView>
-    </SkyBackground>
+                <Text style={styles.hint}>
+                  {sayCount ? `You practised ${sayCount} time${sayCount === 1 ? "" : "s"} — great speaking!` : "Tap Listen, then say each word with me."}
+                </Text>
+
+                {childId && cat.wordCount > 0 ? (
+                  <Pressable
+                    onPress={() =>
+                      router.push({
+                        pathname: "/category-play",
+                        params: { categoryId: cat.id, childId, title: cat.categoryName, emoji: cat.symbol || cat.emoji },
+                      })
+                    }
+                    accessibilityRole="button"
+                    style={({ pressed }) => [styles.play, { backgroundColor: accent, opacity: pressed ? 0.85 : 1 }]}
+                  >
+                    <Text style={styles.playText}>🎮 {theme?.playLabel ?? "Play"}</Text>
+                  </Pressable>
+                ) : null}
+                <SoftButton label="Back to topics" onPress={() => router.back()} />
+              </>
+            ) : null}
+          </ScrollView>
+        </SafeAreaView>
+      </SkyBackground>
+    </AuthGate>
   );
 }
 

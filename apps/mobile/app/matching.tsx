@@ -6,6 +6,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -19,10 +20,21 @@ import { ChallengePointsEarned, type ChallengeResult } from "../components/Chall
 import { ApiError } from "../services/api";
 import { apiRequest, isPreviewChild } from "../services/learning-session";
 import { ROLE_SETS } from "../services/auth-errors";
+import {
+  ensureStudentDeviceBound,
+  isDeviceRegistrationError,
+} from "../services/student-device";
+import {
+  matchingRowMetrics,
+  progressAfterCorrectMatch,
+  resolveTileTap,
+} from "../services/matching-board-state";
 import { VocabVisual } from "../components/VocabVisual";
 import { playOptionVisual } from "../services/emoji";
 import { speakWord } from "../services/speech";
 import { colors, radii, shadow } from "../theme";
+
+export { matchingRowMetrics };
 
 type WordQ = {
   index: number;
@@ -67,6 +79,11 @@ type Tile =
 
 export default function MatchingScreen() {
   const router = useRouter();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const metrics = useMemo(
+    () => matchingRowMetrics(windowWidth, windowHeight),
+    [windowWidth, windowHeight]
+  );
   const params = useLocalSearchParams<{
     categoryId?: string;
     childId: string;
@@ -137,17 +154,47 @@ export default function MatchingScreen() {
         if (!params.childId || (!params.categoryId && !params.mix)) {
           throw new Error("Missing child or category");
         }
-        const data = await apiRequest<SessionPayload>("/learning/sessions", {
-          method: "POST",
-          body: JSON.stringify({
-            childId: params.childId,
-            ...(params.mix ? { mix: params.mix } : { categoryId: params.categoryId }),
-            activityMode: "MATCHING",
-            questionCount: 6,
-            resume: false,
-            ...(params.surprise === "1" ? { surprise: true } : {}),
-          }),
-        });
+        // Student Architecture B: Games → Matching can skip Learn focus bind.
+        try {
+          await ensureStudentDeviceBound();
+        } catch (bindErr) {
+          if (
+            bindErr instanceof ApiError &&
+            (bindErr.code === "DEVICE_ALREADY_REGISTERED" ||
+              (bindErr.details &&
+                typeof bindErr.details === "object" &&
+                "code" in bindErr.details &&
+                String((bindErr.details as { code?: string }).code) ===
+                  "DEVICE_ALREADY_REGISTERED"))
+          ) {
+            throw bindErr;
+          }
+        }
+        const startBody = {
+          childId: params.childId,
+          ...(params.mix ? { mix: params.mix } : { categoryId: params.categoryId }),
+          activityMode: "MATCHING" as const,
+          questionCount: 6,
+          resume: false,
+          ...(params.surprise === "1" ? { surprise: true } : {}),
+        };
+        let data: SessionPayload;
+        try {
+          data = await apiRequest<SessionPayload>("/learning/sessions", {
+            method: "POST",
+            body: JSON.stringify(startBody),
+          });
+        } catch (startErr) {
+          if (isDeviceRegistrationError(startErr)) {
+            await ensureStudentDeviceBound();
+            data = await apiRequest<SessionPayload>("/learning/sessions", {
+              method: "POST",
+              body: JSON.stringify(startBody),
+            });
+          } else {
+            throw startErr;
+          }
+        }
         setSession(data);
         startedAt.current = Date.now();
       } catch (err) {
@@ -160,7 +207,7 @@ export default function MatchingScreen() {
         setLoading(false);
       }
     })();
-  }, [params.categoryId, params.childId, params.mix, router]);
+  }, [params.categoryId, params.childId, params.mix, params.surprise, router]);
 
   const complete = useCallback(async () => {
     if (!session) return;
@@ -184,28 +231,36 @@ export default function MatchingScreen() {
   }, [session]);
 
   async function onTile(tile: Tile) {
-    if (saving || matched.has(tile.wordId) || results) return;
+    const decision = resolveTileTap({
+      saving,
+      hasResults: Boolean(results),
+      matched,
+      selected,
+      tile: { id: tile.id, kind: tile.kind, wordId: tile.wordId },
+    });
+    if (decision.type === "ignore") return;
     setFeedback(null);
 
-    if (!selected) {
+    if (decision.type === "select") {
       setSelected(tile);
       if (tile.kind === "word") void speakWord(tile.label);
       return;
     }
 
-    if (selected.id === tile.id) {
+    if (decision.type === "deselect") {
       setSelected(null);
       return;
     }
 
-    if (selected.kind === tile.kind) {
+    if (decision.type === "switch") {
       setSelected(tile);
       if (tile.kind === "word") void speakWord(tile.label);
       return;
     }
 
-    const ok = selected.wordId === tile.wordId;
-    const wordId = tile.wordId;
+    // evaluate
+    const ok = decision.ok;
+    const wordId = decision.wordId;
     const word = words.find((w) => w.id === wordId);
 
     if (ok) {
@@ -234,8 +289,8 @@ export default function MatchingScreen() {
         setMatched((m) => new Set(m).add(wordId));
         setFeedback(`Nice! ${word?.text ?? ""} matched.`);
         if (word) void speakWord(word.text);
-        const nextCount = matched.size + 1;
-        if (nextCount >= words.length) {
+        const progress = progressAfterCorrectMatch(matched.size, words.length);
+        if (progress.complete) {
           await complete();
         }
       } catch (err) {
@@ -337,57 +392,74 @@ export default function MatchingScreen() {
               </Text>
             ) : null}
             <View style={styles.board}>
-              <View style={styles.col}>
-                {tiles.left.map((t) => (
-                  <Pressable
-                    key={t.id}
-                    disabled={matched.has(t.wordId)}
-                    onPress={() => void onTile(t)}
-                    accessibilityRole="button"
-                    accessibilityLabel={t.label}
-                    style={[
-                      styles.tile,
-                      selected?.id === t.id && styles.tileOn,
-                      matched.has(t.wordId) && styles.tileDone,
-                    ]}
+              {tiles.left.map((leftTile, index) => {
+                const rightTile = tiles.right[index];
+                if (!rightTile) return null;
+                return (
+                  <View
+                    key={`row-${leftTile.id}-${rightTile.id}`}
+                    style={[styles.row, { gap: metrics.colGap, minHeight: metrics.rowHeight }]}
                   >
-                    <Text style={styles.tileWord}>{t.label}</Text>
-                    {matched.has(t.wordId) ? <Text style={styles.tick}>✓</Text> : null}
-                  </Pressable>
-                ))}
-              </View>
-              <View style={styles.col}>
-                {tiles.right.map((t) => (
-                  <Pressable
-                    key={t.id}
-                    disabled={matched.has(t.wordId)}
-                    onPress={() => void onTile(t)}
-                    style={[
-                      styles.tile,
-                      styles.emojiTile,
-                      selected?.id === t.id && styles.tileOn,
-                      matched.has(t.wordId) && styles.tileDone,
-                    ]}
-                  >
-                    {t.kind === "emoji" ? (
-                      <VocabVisual
-                        imageUrl={t.visualKind === "image" ? t.imageUrl : null}
-                        emoji={t.label}
-                        letter={t.letter}
-                        wordId={t.wordId}
-                        size={108}
-                        // Crop flashcard PNGs that print the answer word on the lower band.
-                        // Skipped automatically when Batch D1 text-free pilot art is active.
-                        hideAnswerBand
-                        accessibilityLabel={t.letter || "Picture to match"}
-                      />
-                    ) : (
-                      <Text style={styles.tileEmoji}>{t.label}</Text>
-                    )}
-                    {matched.has(t.wordId) ? <Text style={styles.tick}>✓</Text> : null}
-                  </Pressable>
-                ))}
-              </View>
+                    <Pressable
+                      disabled={matched.has(leftTile.wordId)}
+                      onPress={() => void onTile(leftTile)}
+                      accessibilityRole="button"
+                      accessibilityLabel={leftTile.label}
+                      style={[
+                        styles.tile,
+                        { height: metrics.rowHeight, flex: 1 },
+                        selected?.id === leftTile.id && styles.tileOn,
+                        matched.has(leftTile.wordId) && styles.tileDone,
+                      ]}
+                    >
+                      <Text style={styles.tileWord} numberOfLines={2}>
+                        {leftTile.label}
+                      </Text>
+                      {matched.has(leftTile.wordId) ? (
+                        <Text style={styles.tick}>✓</Text>
+                      ) : null}
+                    </Pressable>
+                    <Pressable
+                      disabled={matched.has(rightTile.wordId)}
+                      onPress={() => void onTile(rightTile)}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        rightTile.kind === "emoji"
+                          ? rightTile.letter || "Picture to match"
+                          : rightTile.label
+                      }
+                      style={[
+                        styles.tile,
+                        styles.emojiTile,
+                        { height: metrics.rowHeight, flex: 1 },
+                        selected?.id === rightTile.id && styles.tileOn,
+                        matched.has(rightTile.wordId) && styles.tileDone,
+                      ]}
+                    >
+                      {rightTile.kind === "emoji" ? (
+                        <VocabVisual
+                          imageUrl={
+                            rightTile.visualKind === "image" ? rightTile.imageUrl : null
+                          }
+                          emoji={rightTile.label}
+                          letter={rightTile.letter}
+                          wordId={rightTile.wordId}
+                          size={metrics.visualSize}
+                          // Crop flashcard PNGs that print the answer word on the lower band.
+                          // Skipped automatically when Batch D1 text-free pilot art is active.
+                          hideAnswerBand
+                          accessibilityLabel={rightTile.letter || "Picture to match"}
+                        />
+                      ) : (
+                        <Text style={styles.tileEmoji}>{rightTile.label}</Text>
+                      )}
+                      {matched.has(rightTile.wordId) ? (
+                        <Text style={styles.tick}>✓</Text>
+                      ) : null}
+                    </Pressable>
+                  </View>
+                );
+              })}
             </View>
           </ScrollView>
         ) : null}
@@ -426,36 +498,47 @@ const styles = StyleSheet.create({
   feedback: { fontWeight: "900", textAlign: "center", fontSize: 16, borderRadius: radii.md, padding: 8 },
   feedbackOk: { color: "#15803D", backgroundColor: colors.greenSoft },
   feedbackTry: { color: "#C2410C", backgroundColor: colors.orangeSoft },
-  board: { flexDirection: "row", gap: 12 },
-  col: { flex: 1, gap: 10 },
+  board: { gap: 10, width: "100%" },
+  row: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    width: "100%",
+  },
   tile: {
     backgroundColor: "#fff",
     borderRadius: radii.lg,
-    minHeight: 72,
     alignItems: "center",
     justifyContent: "center",
-    padding: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     borderWidth: 3,
     borderColor: "#fff",
+    overflow: "hidden",
     ...shadow.soft,
   },
-  // Picture column: large image-first cards for young readers (was 48px thumbnails).
+  // Picture column keeps cream fill; height comes from shared row metrics.
   emojiTile: {
-    minHeight: 132,
-    paddingVertical: 14,
     backgroundColor: colors.cream,
   },
   tileOn: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
   tileDone: { opacity: 0.6, borderColor: colors.green, backgroundColor: colors.greenSoft },
-  tileWord: { fontWeight: "900", color: colors.text, fontSize: 18, textAlign: "center" },
-  tileEmoji: { fontSize: 48 },
-  tileImage: { width: 108, height: 108, borderRadius: 16, resizeMode: "contain" },
-  tileLetter: {
-    fontSize: 28,
+  tileWord: {
     fontWeight: "900",
-    color: colors.primaryDark,
+    color: colors.text,
+    fontSize: 17,
+    lineHeight: 22,
+    textAlign: "center",
+    paddingHorizontal: 4,
   },
-  tick: { position: "absolute", top: 4, right: 8, color: colors.green, fontWeight: "900", fontSize: 16 },
+  tileEmoji: { fontSize: 40 },
+  tick: {
+    position: "absolute",
+    top: 4,
+    right: 8,
+    color: colors.green,
+    fontWeight: "900",
+    fontSize: 16,
+  },
   resultsArt: { width: 140, height: 140 },
   resultsTitle: { color: "#fff", fontSize: 24, fontWeight: "900", textAlign: "center" },
   resultsSub: { color: "#F3EEFF", fontWeight: "800", textAlign: "center", fontSize: 15 },

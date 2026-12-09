@@ -2,6 +2,13 @@ import { createHash, randomBytes } from "node:crypto";
 import { AppError } from "../lib/errors.js";
 import { prisma } from "../lib/prisma.js";
 import { env } from "../config/env.js";
+import { DEVICE_BLOCK_MESSAGE } from "../devices/device.service.js";
+
+/** Native learning clients that may occupy the single StudentDevice slot. */
+function isNativeLearningPlatform(platform: string) {
+  const p = platform.trim().toLowerCase();
+  return p === "ios" || p === "android" || p === "mobile";
+}
 
 function hashRefreshToken(raw: string) {
   return createHash("sha256").update(raw).digest("hex");
@@ -19,8 +26,14 @@ function parseDurationToMs(raw: string): number {
 }
 
 /**
- * Latest-login-wins: revoke any ACTIVE student session for this child,
- * bind StudentDevice to this installation, create new ACTIVE ChildStudentSession.
+ * Student login session activation (Architecture B).
+ *
+ * - Web / non-native platforms: create/refresh ChildStudentSession only.
+ *   They must NOT occupy or steal the single StudentDevice learning slot
+ *   (Chrome login previously blocked Android migration).
+ * - Native ios/android: bind StudentDevice on first registration or same
+ *   installationId re-affirm. A different active installationId is rejected
+ *   (no silent overwrite) — Parent/Admin must authorize transfer.
  * Parent Kids Mode / ParentDeviceSession are not touched.
  */
 export async function activateStudentDeviceSession(input: {
@@ -38,6 +51,7 @@ export async function activateStudentDeviceSession(input: {
   const refreshRaw = randomBytes(32).toString("base64url");
   const refreshTokenHash = hashRefreshToken(refreshRaw);
   const expiresAt = new Date(Date.now() + parseDurationToMs(env.REFRESH_TOKEN_EXPIRY));
+  const native = isNativeLearningPlatform(input.platform);
 
   const session = await prisma.$transaction(async (tx) => {
     // Lock credential row for concurrent login safety.
@@ -48,42 +62,66 @@ export async function activateStudentDeviceSession(input: {
       data: {
         status: "REVOKED",
         revokedAt: new Date(),
-        revokedReason: "REPLACED_BY_NEW_DEVICE",
+        revokedReason: "REPLACED_BY_NEW_LOGIN",
       },
     });
 
     const existingDevice = await tx.studentDevice.findUnique({
       where: { childId: input.childId },
     });
-    const previousInstallationId = existingDevice?.installationId ?? null;
+    const activeDevice =
+      existingDevice && existingDevice.isActive && !existingDevice.revokedAt
+        ? existingDevice
+        : null;
 
-    if (existingDevice) {
-      await tx.studentDevice.delete({ where: { id: existingDevice.id } });
+    if (native) {
+      if (activeDevice && activeDevice.installationId !== input.installationId) {
+        throw new AppError(DEVICE_BLOCK_MESSAGE, 403, {
+          code: "DEVICE_ALREADY_REGISTERED",
+          transferRequired: true,
+          registeredPlatform: activeDevice.platform,
+          registeredDeviceLabel: activeDevice.deviceLabel,
+          installationIdSuffix: activeDevice.installationId.slice(-8),
+        });
+      }
+
+      if (!activeDevice) {
+        if (existingDevice) {
+          await tx.studentDevice.delete({ where: { id: existingDevice.id } });
+        }
+        await tx.studentDevice.create({
+          data: {
+            childId: input.childId,
+            installationId: input.installationId,
+            platform: input.platform.slice(0, 40),
+            deviceLabel: input.deviceName?.slice(0, 80),
+            appVersion: input.appVersion?.slice(0, 40),
+            isActive: true,
+          },
+        });
+        await tx.deviceTransferEvent.create({
+          data: {
+            childId: input.childId,
+            approvedByUserId: input.credentialId,
+            previousInstallationId: existingDevice?.installationId ?? null,
+            newInstallationId: input.installationId,
+            action: "REGISTER",
+            reason: "Student first native device registration",
+          },
+        });
+      } else {
+        await tx.studentDevice.update({
+          where: { id: activeDevice.id },
+          data: {
+            lastSeenAt: new Date(),
+            platform: input.platform.slice(0, 40),
+            deviceLabel: input.deviceName?.slice(0, 80) ?? activeDevice.deviceLabel,
+            appVersion: input.appVersion?.slice(0, 40) ?? activeDevice.appVersion,
+          },
+        });
+      }
     }
-
-    await tx.studentDevice.create({
-      data: {
-        childId: input.childId,
-        installationId: input.installationId,
-        platform: input.platform.slice(0, 40),
-        deviceLabel: input.deviceName?.slice(0, 80),
-        appVersion: input.appVersion?.slice(0, 40),
-        isActive: true,
-      },
-    });
-
-    await tx.deviceTransferEvent.create({
-      data: {
-        childId: input.childId,
-        approvedByUserId: input.credentialId,
-        previousInstallationId,
-        newInstallationId: input.installationId,
-        action: previousInstallationId ? "TRANSFER" : "REGISTER",
-        reason: previousInstallationId
-          ? "Student latest-login-wins device takeover"
-          : "Student first device registration",
-      },
-    });
+    // Web login: leave StudentDevice untouched (no occupy / no steal).
 
     return tx.childStudentSession.create({
       data: {

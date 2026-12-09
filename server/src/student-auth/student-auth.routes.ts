@@ -183,6 +183,41 @@ studentAuthRouter.post(
   }
 );
 
+const studentRegisterDeviceSchema = z.object({
+  installationId: z.string().trim().min(16).max(128),
+  platform: z.string().trim().min(2).max(40),
+  deviceLabel: z.string().trim().max(80).optional(),
+  appVersion: z.string().trim().max(40).optional(),
+});
+
+/**
+ * Student self device bind (Architecture B). Parent Kids Mode uses
+ * POST /devices/register; Students cannot call that Parent-only route.
+ */
+studentAuthRouter.post(
+  "/register-device",
+  requireStudentAuth,
+  validateBody(studentRegisterDeviceSchema),
+  async (req: StudentAuthenticatedRequest, res, next) => {
+    try {
+      const { ensureStudentSelfDevice } = await import(
+        "../devices/device.service.js"
+      );
+      const data = await ensureStudentSelfDevice({
+        childId: req.student!.childId,
+        actorId: req.student!.credentialId,
+        installationId: req.body.installationId,
+        platform: req.body.platform,
+        deviceLabel: req.body.deviceLabel,
+        appVersion: req.body.appVersion,
+      });
+      res.status(200).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
 /** Explicit Student logout — revoke ACTIVE ChildStudentSession so the JWT cannot call protected APIs. */
 studentAuthRouter.post(
   "/logout",

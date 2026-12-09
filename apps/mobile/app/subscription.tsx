@@ -68,10 +68,10 @@ function planTitle(p: Plan) {
 }
 
 /**
- * Razorpay / Cashfree checkout on the website only. Android sells digital subscriptions through
- * Google Play Billing (Play payments policy); the iPhone app has no purchase path.
+ * Razorpay / Cashfree checkout on web and Android (server allows X-Client-Platform: android).
+ * The iPhone app has no purchase path. Google Play remains an optional Android path when enabled.
  */
-const WEB_CHECKOUT = Platform.OS === "web";
+const WEB_CHECKOUT = Platform.OS !== "ios";
 
 function formatAmount(minor: number, currency: string) {
   if (!currency || currency === "INR") return formatInr(minor);
@@ -390,15 +390,43 @@ function ParentFamilySubscriptionScreen() {
   const [adminList, setAdminList] = useState<any[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
+  /** Only show Google Play UI when the server has billing enabled — avoids a false “not open yet”. */
+  const [googlePlayEnabled, setGooglePlayEnabled] = useState(false);
+  const [playTester, setPlayTester] = useState<{ eligible: boolean; months: number } | null>(
+    null
+  );
+  const [claimingTester, setClaimingTester] = useState(false);
 
   const refreshEntitlement = useCallback(async () => {
-    const [me, history] = await Promise.all([
+    const [me, history, childGrades] = await Promise.all([
       apiRequest("/subscriptions/me"),
       apiRequest<Pay[]>("/payments/me").catch(() => []),
+      apiRequest<ChildGrade[]>("/subscriptions/children").catch(() => [] as ChildGrade[]),
     ]);
     setData(me);
     setPayments(history);
+    setKids(childGrades);
   }, []);
+
+  async function claimPlayTesterAccess() {
+    if (!selectedChildId) {
+      setError("Choose which child this tester access is for.");
+      return;
+    }
+    setClaimingTester(true);
+    setError(null);
+    try {
+      await apiRequest("/subscriptions/play-tester/claim", {
+        method: "POST",
+        body: JSON.stringify({ childId: selectedChildId }),
+      });
+      await refreshEntitlement();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not activate tester access");
+    } finally {
+      setClaimingTester(false);
+    }
+  }
 
   useFocusEffect(
     useCallback(() => {
@@ -407,11 +435,19 @@ function ParentFamilySubscriptionScreen() {
           const me = await apiRequest("/subscriptions/me");
           setData(me);
           setLoadingCatalog(WEB_CHECKOUT);
-          const [childGrades, history] = await Promise.all([
+          const [childGrades, history, playCfg, tester] = await Promise.all([
             apiRequest<ChildGrade[]>("/subscriptions/children").catch(() => [] as ChildGrade[]),
             apiRequest<Pay[]>("/payments/me").catch(() => []),
+            Platform.OS === "android"
+              ? apiRequest<{ enabled?: boolean }>("/payments/google-play/config").catch(() => null)
+              : Promise.resolve(null),
+            apiRequest<{ eligible: boolean; months: number }>("/subscriptions/play-tester/status").catch(
+              () => null
+            ),
           ]);
           setKids(childGrades);
+          setGooglePlayEnabled(Boolean(playCfg?.enabled));
+          setPlayTester(tester);
           const child = childGrades.find((c) => c.childId === selectedChildId) ?? childGrades[0];
           if (child && child.childId !== selectedChildId) setSelectedChildId(child.childId);
           const levelId = child?.level.id;
@@ -631,7 +667,25 @@ function ParentFamilySubscriptionScreen() {
             </Card>
           ) : null}
 
-          {Platform.OS === "android" ? (
+          {playTester?.eligible && selectedChild && !selectedChild.entitled ? (
+            <Card style={{ gap: 10 }}>
+              <Text style={styles.section}>Google Play tester access</Text>
+              <Text style={styles.note}>
+                This Parent email is on the closed-testing list. Activate free{" "}
+                {selectedChild.gradeLabel.split(" – ")[0]} access for {selectedChild.displayName} (
+                {playTester.months} months). Paid Razorpay checkout stays available for other
+                accounts.
+              </Text>
+              <PrimaryButton
+                label="Activate free tester access"
+                onPress={() => void claimPlayTesterAccess()}
+                loading={claimingTester}
+                disabled={!selectedChildId}
+              />
+            </Card>
+          ) : null}
+
+          {Platform.OS === "android" && googlePlayEnabled ? (
             <GooglePlaySubscribe
               currentProductId={sub?.provider === "google_play" ? sub.productId ?? null : null}
               childId={selectedChildId}

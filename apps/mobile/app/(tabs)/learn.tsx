@@ -25,6 +25,7 @@ import { art, categoryTheme } from "../../components/illustrations";
 import { displayEmoji } from "../../services/emoji";
 import { contentMaxWidth } from "../../services/layout";
 import { resolveChildLevel } from "../../services/learning-nav";
+import { resolveStudentLevelKey } from "../../services/student-level-resolve";
 import { gradeTheme, type GradeTheme } from "../../services/grade-theme";
 import { apiRequest, ApiError } from "../../services/api";
 import {
@@ -34,6 +35,7 @@ import {
   phoneLabel,
   saveActiveChild,
 } from "../../services/secure";
+import { ensureStudentDeviceBound } from "../../services/student-device";
 import { colors, radii } from "../../theme";
 
 type ChildRow = {
@@ -41,6 +43,7 @@ type ChildRow = {
   displayName: string;
   birthYear: number;
   level: string;
+  levelId?: string | null;
   hasLearningSeat?: boolean;
   learnWiseGrade?: { levelCode: string; gradeLabel: string } | null;
 };
@@ -129,8 +132,27 @@ export default function LearnTab() {
 
           const catalog = await apiRequest<LevelRow[]>("/learning/levels");
           setLevels(catalog);
-          const activeCode =
-            active.learnWiseGrade?.levelCode ?? resolveChildLevel(active.level, catalog);
+          const activeCode = resolveStudentLevelKey(active, catalog, resolveChildLevel);
+          if (
+            activeCode &&
+            (active.level !== activeCode || active.learnWiseGrade?.levelCode !== activeCode)
+          ) {
+            const meta = catalog.find((l) => l.code === activeCode);
+            const healed = {
+              ...active,
+              level: activeCode,
+              learnWiseGrade: {
+                levelCode: activeCode,
+                gradeLabel:
+                  active.learnWiseGrade?.gradeLabel ||
+                  meta?.label?.split(" – ")[0] ||
+                  activeCode,
+              },
+            };
+            active = healed;
+            await saveActiveChild(healed);
+            setChild(healed);
+          }
           setSelectedLevel(activeCode);
           const data = activeCode
             ? await apiRequest<{ groups: Group[]; access: GradeAccess | null }>(
@@ -146,24 +168,42 @@ export default function LearnTab() {
           }
           setGroups(data.groups);
 
-          // Parent/Admin device lock only — POST /devices/register is Parent-only.
-          // Student JWT → 401 would clear the Student session (login bounce).
-          // Students already bind devices at POST /student/auth/login.
-          if (
-            user?.role !== "STUDENT" &&
-            (Platform.OS === "ios" || Platform.OS === "android")
-          ) {
+          // Device bind on Learn focus (native only):
+          // - Parent/Admin → POST /devices/register (Parent-only API)
+          // - Student → POST /student/auth/register-device (Student JWT; login also binds)
+          if (Platform.OS === "ios" || Platform.OS === "android") {
             const installationId = await getOrCreateInstallationId();
-            await apiRequest("/devices/register", {
-              method: "POST",
-              body: JSON.stringify({
-                childId: active.id,
-                installationId,
-                platform: Platform.OS,
-                deviceLabel: phoneLabel(),
-                appVersion: Constants.expoConfig?.version ?? "0.1.0",
-              }),
-            }).catch(() => null);
+            if (user?.role === "STUDENT") {
+              try {
+                await ensureStudentDeviceBound();
+              } catch (regErr) {
+                setError(
+                  regErr instanceof ApiError
+                    ? regErr.message
+                    : "Could not register this phone for learning. Check your connection and try again."
+                );
+              }
+            } else {
+              try {
+                await apiRequest("/devices/register", {
+                  method: "POST",
+                  body: JSON.stringify({
+                    childId: active.id,
+                    installationId,
+                    platform: Platform.OS,
+                    deviceLabel: phoneLabel(),
+                    appVersion: Constants.expoConfig?.version ?? "0.1.0",
+                  }),
+                });
+              } catch (regErr) {
+                // Do not wipe Parent session; surface so Kids Mode registration gaps are visible.
+                setError(
+                  regErr instanceof ApiError
+                    ? regErr.message
+                    : "Could not register this phone for learning. Check your connection and try again."
+                );
+              }
+            }
           }
 
           const lessonList = await apiRequest<LessonRow[]>(

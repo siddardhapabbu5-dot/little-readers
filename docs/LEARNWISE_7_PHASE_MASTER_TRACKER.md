@@ -520,9 +520,69 @@ gradlew.bat assembleRelease -PLW_UPLOAD_STORE_FILE=... -PLW_UPLOAD_KEY_ALIAS=...
 
 ---
 
+## VC43 release roadmap (2026-11-27)
+
+| VC43 phase | Name | Automated / staging | Physical Android | Status |
+|------------|------|---------------------|------------------|--------|
+| 1 | Project audit | Inspection complete | N/A | **COMPLETE** (audit-only) |
+| 2 | Student local verification | **24/24 PASS** (`exports/vc43-phase2-student/RESULTS.json`) | **PENDING** (no device) | **COMPLETE pending physical** |
+| 3 | Parent complete journey | **30/30 PASS** (`exports/vc43-phase3-parent/RESULTS.json`) + `parent-gate-pin.test.ts` **2/2** | **PENDING** (Expo web PARTIAL; no device) | **COMPLETE pending physical** |
+| 4 | Admin complete journey | **36/36 PASS** (`exports/vc43-phase4-admin/RESULTS.json`) | **PENDING** (Expo web PARTIAL; no device) | **COMPLETE pending physical** |
+| 5 | Navigation / icons / full regression | Audit preserved; rectification **31 PASS · 0 FAIL · 1 PENDING** (`RECTIFICATION_RESULTS.json`); D-P5-02/03 **PASS** | **PENDING** (Expo web PARTIAL; no device) | **COMPLETE pending physical** (defects D-P5-02/03 rectified) |
+| 6 | Production compatibility + backend deploy | Audit/recon preserved; **prod deploy EXECUTED** — unauth `register-device` now **401** | **PENDING** | **COMPLETE (deploy)** — auth QA smoke / Phase 7 / AAB still separate |
+| 7 | (next) | — | — | **NOT STARTED** — await owner approval |
+
+**VC43 Phase 3 Parent summary (2026-11-27):** Existing Parent login, OTP send/verify (invalid/expired/valid), new registration with mobile omitted, PIN set/wrong/correct on new QA parent, children/progress/subscription visibility, cross-parent entitlement deny, Parent logout, Student+Admin regression — staging API **PASS**. Physical Android Parent matrix **PENDING**. Demo Parent PIN not reset (policy). No prod/APK/Play/migrate/git.
+
+Report: `docs/VC43_PHASE3_PARENT_VERIFICATION_REPORT.md`
+
+**VC43 Phase 4 Admin summary (2026-11-27):** Separate `/siwi-ops` Admin login (absent from public Student/Parent login), invalid credentials/session, unauthorized Parent/Student JWT rejection, dashboard APIs (schools/payments/revenue/subscriptions/parents/grades/vocab/lessons/dictionary/levels/users), QA Direct student create/search/edit/login/password-change/reset, parent device-session visibility (read-only), subscription/content visibility without price or content edits, Student+Parent+device-restriction regression — staging API **36/36 PASS**. Expo web Admin UI smoke **PARTIAL**. Physical Android Admin matrix **PENDING**. Phase 2–3 evidence preserved. No prod/APK/Play/migrate/git/website/auth-flow changes.
+
+Report: `docs/VC43_PHASE4_ADMIN_VERIFICATION_REPORT.md`  
+Evidence: `exports/vc43-phase4-admin/RESULTS.json`, `exports/vc43-phase4-admin/PHYSICAL_RESULTS.json`
+
+**VC43 Phase 5 Navigation/regression summary (2026-11-27):** Full source inventory **65 routes**; role regression + automated suites; Expo smoke. Audit defects then rectified: **D-P5-02 PASS** (removed dead `/student-register` from public Student login; Admin create remains `/admin-create-student*`); **D-P5-03 PASS** (`AuthGate` + `kidsLearning` on `/topic/:id`). **D-P5-01** still PARTIAL (out of rectification scope). Rectification suite **31 PASS / 0 FAIL / 1 PENDING**. Physical Android **PENDING**. Phase 2–4 + audit RESULTS preserved. No prod/APK/Play/migrate/git/website/content/pricing changes.
+
+Report: `docs/VC43_PHASE5_NAVIGATION_REGRESSION_REPORT.md`  
+Evidence: `exports/vc43-phase5-regression/RESULTS.json` (audit), `RECTIFICATION_RESULTS.json`, `PHYSICAL_RESULTS.json`
+
+**VC43 Phase 6 Production compatibility summary (2026-11-27):** Read-only audit of `https://api.siwiapp.shop/api`. Package `com.littlereaders.app` / versionCode **43** / production EAS API URL **PASS**. Core Student/Parent/Admin routes mounted (401 unauth). **Critical FAIL:** `POST /student/auth/register-device` still **404** on production (staging **401**). Five VC43 backend files match go-live SHA-256 locally but are **not deployed**. No migrate required. Authenticated prod journeys **NOT VERIFIED** (policy). Physical Android **PENDING**. No prod deploy/data/migrate/APK/Play/git/website.
+
+Report: `docs/VC43_PHASE6_PRODUCTION_COMPATIBILITY_REPORT.md`  
+Evidence: `exports/vc43-phase6-compatibility/RESULTS.json`, `ENDPOINT_RESULTS.json`
+
+**VC43 Phase 6 Rectification summary (2026-11-27):** Re-probed all original checks without claiming false PASS. Upgraded **OTP contract** and **media methodology** to PASS (prod `/media/vocab/pilot/…` 200; Grade1 sample MP3 unpublished → TTS). Staging Student/Parent/Admin + authenticated `register-device` regression **PASS**. Remaining: **FAIL** STU-02 + DEPLOY-02 (prod register-device 404); **BLOCKED** STU-05; **NOT VERIFIED** DB-02 + ENT-02; **PARTIAL** DEPLOY-03; **PENDING** PHYS-01. **Not 28/28 PASS** — blocked on owner production deploy. No prod deploy/data/migrate/APK/Play/git/website.
+
+Report: `docs/VC43_PHASE6_PRODUCTION_COMPATIBILITY_RECTIFICATION_REPORT.md`  
+Evidence: `RECTIFICATION_RESULTS.json`, `FINAL_RECONCILIATION.json`, `ENDPOINT_RESULTS.json` (rectification), `ENDPOINT_RESULTS.ORIGINAL_AUDIT.json`, original `RESULTS.json` preserved
+
+**VC43 Phase 6 Final closure (2026-11-27):** Count discrepancy resolved — audit always had **29 unique IDs**; summary field incorrectly totaled **28**. Final statuses unchanged in substance: **22 PASS · 2 FAIL · 1 PARTIAL · 1 PENDING · 1 BLOCKED · 2 NOT VERIFIED**. Both FAILs share one root cause (prod `register-device` missing). Owner actions + five-file deploy plan written. Scorecard: **PARTIAL — NOT RELEASE READY**. No prod deploy/data/migrate/APK/Play/git/website. Phase 7 not started.
+
+Report: `docs/VC43_PHASE6_FINAL_RECTIFICATION_REPORT.md`  
+Evidence: `FINAL_RECTIFICATION_RESULTS.json`, `FINAL_RECONCILIATION.json`, `FINAL_ENDPOINT_RESULTS.json`, `OWNER_ACTIONS_REQUIRED.md`
+
+**VC43 Production backend deploy prep (2026-11-27):** Root cause confirmed — prod route **absent** (404) while staging mounted (401/200). Five-file SHA-256 **PASS** vs go-live plan (no silent edits). Staging device/revoke/learning/Parent/Admin validation **16/16 PASS**. Final approval + rollback plans written. **Deploy NOT executed.** Still awaiting explicit owner **APPROVE**.
+
+Plans: `docs/VC43_PRODUCTION_DEPLOYMENT_FINAL_APPROVAL_PLAN.md`, `docs/VC43_PRODUCTION_ROLLBACK_PLAN.md`  
+Evidence: `PRODUCTION_DEPLOYMENT_REVIEW.json`, `PRODUCTION_FILE_HASH_VALIDATION.json`, `PRODUCTION_PRECHECK_RESULTS.json`
+
+**VC43 Production backend deploy EXECUTED (2026-11-27):** Owner-approved five-file deploy to `srv2131305` `/var/www/siwi`. Backup `/root/backups/vc43-student-device-20261127T093849Z`. Post-deploy hashes match plan. `pm2 restart siwi-api` → online. Unauth `POST /api/student/auth/register-device` now **401** (was **404**). Student login sibling intact. **No** authenticated prod QA smoke (not authorized). **No** migrate/AAB/Play/git/website. Rollback **not** needed.
+
+Report: `docs/VC43_PRODUCTION_DEPLOYMENT_EXECUTION_REPORT.md`  
+Evidence: `exports/vc43-phase6-compatibility/PRODUCTION_DEPLOYMENT_EXECUTION_REPORT.json`
+
+**VC43 Student device / lesson-start rectification (2026-11-27):** Root cause = `DEVICE_NOT_REGISTERED` on lesson start; VC42 lacked Student register-device. Mobile Learn/Play now call `ensureStudentDeviceBound`; staging **15/15 PASS** including Fruits heal. **New APK required** to ship client fix (not built). Physical Android **NOT COMPLETE**. No prod redeploy/APK/git.
+
+Report: `docs/VC43_STUDENT_DEVICE_REGISTRATION_RECTIFICATION_REPORT.md`  
+Evidence: `exports/vc43-student-device-rectification/RESULTS.json`
+
+---
+
 ## Next development action
 
-**PHASE 4 Child UI:** local source+tests done for all five points; only **T-SEC-07** is COMPLETE without device. T-UI-01…04 need device/TalkBack/tablet/TV evidence. **PHASE 3 points 7–9** remain **PENDING** (staging API + QA APK vc40 + S24) — do not mix into Phase 4.
+**VC43:** Production `register-device` route is **live** (unauth **401**). Optional next: owner-authorized production authenticated QA smoke; physical Android / Phase 7; AAB only after those gates. Do **not** start Phase 7 or generate AAB without separate approval. Preserve Phase 2–6 + deploy evidence.
+
+**Legacy PHASE 4 Child UI:** local source+tests done for all five points; only **T-SEC-07** is COMPLETE without device. T-UI-01…04 need device/TalkBack/tablet/TV evidence.
 
 **STOP** — no deploy, APK, production DB changes, or commit/push without approval.
 

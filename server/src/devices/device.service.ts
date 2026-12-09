@@ -3,7 +3,7 @@ import { prisma } from "../lib/prisma.js";
 import { assertParentSubscriptionEligible } from "../subscriptions/subscription.service.js";
 
 const DEVICE_BLOCK_MESSAGE =
-  "This student account is already registered on another device. Please contact your parent or administrator to transfer access to this phone.";
+  "This student account is already registered on another device. Ask a parent to open Device management on this Android phone and tap Move to this phone (or ask an admin to Release phone), then sign in again.";
 
 async function getOwnedChild(parentOrAdminId: string, childId: string, role: string) {
   if (role === "ADMIN" || role === "SUPER_ADMIN") {
@@ -131,7 +131,7 @@ export async function assertStudentDeviceAllowed(
   const device = await prisma.studentDevice.findUnique({ where: { childId } });
   if (!device || !device.isActive || device.revokedAt) {
     throw new AppError(
-      "This student has no registered mobile device. Open Kids Mode once to register this phone.",
+      "This student has no registered mobile device. Sign out and sign in again on this phone, then open Learn to register it.",
       403,
       { code: "DEVICE_NOT_REGISTERED" }
     );
@@ -144,6 +144,87 @@ export async function assertStudentDeviceAllowed(
   await prisma.studentDevice.update({
     where: { id: device.id },
     data: { lastSeenAt: new Date() },
+  });
+}
+
+/**
+ * Architecture B: Student JWT may re-bind the *current* phone when no active
+ * StudentDevice exists (login bind missing / Parent revoked device). Never
+ * steals a phone that is already registered to a different installationId.
+ */
+export async function ensureStudentSelfDevice(input: {
+  childId: string;
+  /** Actor id stored on transfer audit (credential id or parent user id). */
+  actorId: string;
+  installationId: string;
+  platform: string;
+  deviceLabel?: string;
+  appVersion?: string;
+}) {
+  if (!input.installationId || input.installationId.length < 16) {
+    throw new AppError("Invalid installation identifier", 400);
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.studentDevice.findUnique({
+      where: { childId: input.childId },
+    });
+
+    if (existing?.isActive && !existing.revokedAt) {
+      if (existing.installationId !== input.installationId) {
+        throw new AppError(DEVICE_BLOCK_MESSAGE, 403, {
+          code: "DEVICE_ALREADY_REGISTERED",
+        });
+      }
+      await tx.studentDevice.update({
+        where: { id: existing.id },
+        data: {
+          lastSeenAt: new Date(),
+          platform: input.platform.slice(0, 40),
+          deviceLabel: input.deviceLabel?.slice(0, 80) ?? existing.deviceLabel,
+          appVersion: input.appVersion?.slice(0, 40) ?? existing.appVersion,
+        },
+      });
+      return {
+        allowed: true as const,
+        registered: true as const,
+        healed: false as const,
+        deviceId: existing.id,
+        message: "Device verified",
+      };
+    }
+
+    if (existing) {
+      await tx.studentDevice.delete({ where: { id: existing.id } });
+    }
+
+    const created = await tx.studentDevice.create({
+      data: {
+        childId: input.childId,
+        installationId: input.installationId,
+        platform: input.platform.slice(0, 40),
+        deviceLabel: input.deviceLabel?.slice(0, 80),
+        appVersion: input.appVersion?.slice(0, 40),
+        isActive: true,
+      },
+    });
+    await tx.deviceTransferEvent.create({
+      data: {
+        childId: input.childId,
+        approvedByUserId: input.actorId,
+        previousInstallationId: existing?.installationId ?? null,
+        newInstallationId: input.installationId,
+        action: "REGISTER",
+        reason: "Student self device registration",
+      },
+    });
+    return {
+      allowed: true as const,
+      registered: true as const,
+      healed: true as const,
+      deviceId: created.id,
+      message: "Device registered for this student",
+    };
   });
 }
 
@@ -203,6 +284,23 @@ export async function transferStudentDevice(input: {
         reason: input.reason?.slice(0, 300) ?? "Authorized device transfer",
         action: input.newInstallationId ? "TRANSFER" : "REVOKE",
       },
+    });
+
+    // Parent/Admin device clear must invalidate Student JWTs so learning cannot
+    // continue with a stale session after StudentDevice is removed.
+    await tx.childStudentSession.updateMany({
+      where: { childId: child.id, status: "ACTIVE" },
+      data: {
+        status: "REVOKED",
+        revokedAt: new Date(),
+        revokedReason: input.newInstallationId
+          ? "DEVICE_TRANSFER"
+          : "DEVICE_REVOKED",
+      },
+    });
+    await tx.childStudentCredential.updateMany({
+      where: { childId: child.id },
+      data: { sessionVersion: { increment: 1 } },
     });
 
     return {

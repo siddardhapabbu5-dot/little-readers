@@ -28,8 +28,12 @@ import {
   getChildGradeAccessForAdmin,
   grantChildGradeSubscription,
   listChildGradeAccess,
-  listChildGradeAccessByParentEmail,
+  listChildGradeAccessForAdminQuery,
 } from "../subscriptions/grade-subscription.service.js";
+import {
+  claimPlayTesterGradeAccess,
+  getPlayTesterStatus,
+} from "../subscriptions/play-tester.js";
 import { validateBody } from "../middleware/validate.js";
 
 export const deviceRouter = Router();
@@ -161,11 +165,19 @@ subscriptionRouter.get(
   }
 );
 
-const gradeGrantSchema = z.object({
-  childId: z.string().min(1),
-  levelId: z.string().min(1),
-  months: z.union([z.literal(1), z.literal(3), z.literal(6), z.literal(12)]),
-});
+const isoDateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD date format");
+
+const gradeGrantSchema = z
+  .object({
+    childId: z.string().min(1),
+    levelId: z.string().min(1),
+    months: z.union([z.literal(1), z.literal(3), z.literal(6), z.literal(12)]).optional(),
+    startDate: isoDateStr.optional(),
+    endDate: isoDateStr.optional(),
+  })
+  .refine((d) => Boolean(d.months) || (Boolean(d.startDate) && Boolean(d.endDate)), {
+    message: "Provide either months or both startDate and endDate",
+  });
 
 subscriptionRouter.post(
   "/admin/grade-grant",
@@ -175,6 +187,32 @@ subscriptionRouter.post(
     try {
       const data = await grantChildGradeSubscription({ ...req.body, grantedByUserId: req.user!.id });
       res.status(201).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
+
+const playTesterClaimSchema = z.object({
+  childId: z.string().min(1),
+});
+
+/** Closed Play testing: Parent email must be listed in PLAY_TESTER_PARENT_EMAILS. */
+subscriptionRouter.get("/play-tester/status", async (req: AuthenticatedRequest, res, next) => {
+  try {
+    res.status(200).json({ data: await getPlayTesterStatus(req.user!.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+subscriptionRouter.post(
+  "/play-tester/claim",
+  validateBody(playTesterClaimSchema),
+  async (req: AuthenticatedRequest, res, next) => {
+    try {
+      const data = await claimPlayTesterGradeAccess(req.user!.id, req.body.childId);
+      res.status(data.alreadyActive ? 200 : 201).json({ data });
     } catch (error) {
       next(error);
     }
@@ -200,8 +238,15 @@ subscriptionRouter.get(
   async (req, res, next) => {
     try {
       const email = typeof req.query.email === "string" ? req.query.email : "";
-      if (!email.trim()) throw new AppError("email is required", 400);
-      res.status(200).json({ data: await listChildGradeAccessByParentEmail(email) });
+      const studentLoginId =
+        typeof req.query.studentLoginId === "string" ? req.query.studentLoginId : "";
+      const q = typeof req.query.q === "string" ? req.query.q : "";
+      // q / email / studentLoginId — Student ID when no @, else parent email.
+      const query = (q || studentLoginId || email).trim();
+      if (!query) {
+        throw new AppError("Parent email or Student ID is required", 400);
+      }
+      res.status(200).json({ data: await listChildGradeAccessForAdminQuery(query) });
     } catch (error) {
       next(error);
     }

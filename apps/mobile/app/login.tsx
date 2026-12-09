@@ -36,6 +36,7 @@ import {
   saveToken,
   saveUser,
 } from "../services/secure";
+import { buildActiveChildAfterStudentLogin } from "../services/student-active-child";
 import { authLook } from "../components/auth/authLook";
 import { colors, radii } from "../theme";
 
@@ -285,17 +286,12 @@ export default function LoginScreen() {
         name: data.student.displayName,
         role: "STUDENT",
       } as never);
-      await saveActiveChild({
-        id: data.student.childId,
-        displayName: data.student.displayName,
-        birthYear: 2000,
-        level: "LEVEL_1",
-        levelId: data.student.levelId ?? null,
-        hasLearningSeat: data.student.hasLearningSeat ?? false,
-      });
+      // Resolve LEVEL_* from access / levelId — never hardcode LEVEL_1 for graded students.
+      const activeChild = await buildActiveChildAfterStudentLogin(data.student);
+      await saveActiveChild(activeChild);
       if (data.student.mustChangePassword) {
         router.replace("/student-change-password" as never);
-      } else if (!(data.student.hasLearningSeat ?? false)) {
+      } else if (!activeChild.hasLearningSeat) {
         router.replace("/subscription" as never);
       } else {
         router.replace("/(tabs)/home" as never);
@@ -321,15 +317,17 @@ export default function LoginScreen() {
   }
 
   function onCreatePress() {
-    if (mode === "student") router.push("/student-register" as never);
-    else router.push("/register");
+    // Students are provisioned by Admin or Parent — no public self-register route.
+    // Keep staff tools off this screen.
+    router.push("/register");
   }
 
   const idPlaceholder =
     mode === "student" ? "Student ID (e.g. LWXXXXXXXX)" : "Enter your email address";
 
-  const showCreate = true;
-  const createLabel = mode === "student" ? "Create Student Account" : "Create New Account";
+  /** Parent self-serve only. Student IDs are created in Admin, not here. */
+  const showCreate = mode === "parent";
+  const createLabel = "Create New Account";
   const modeAccent = mode === "student" ? authLook.student : authLook.parent;
 
   return (

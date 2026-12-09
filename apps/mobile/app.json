@@ -8,7 +8,7 @@
     "userInterfaceStyle": "light",
     "web": {
       "bundler": "metro",
-      "output": "static",
+      "output": "single",
       "favicon": "./assets/icon.png"
     },
     "icon": "./assets/icon.png",
@@ -43,12 +43,12 @@
     },
     "android": {
       "package": "com.littlereaders.app",
-      "versionCode": 42,
+      "versionCode": 45,
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#F3E8FF"
+        "backgroundColor": "#FFFFFF"
       },
       "permissions": [
         "INTERNET",
@@ -133,7 +133,8 @@
           "android": {
             "compileSdkVersion": 36,
             "targetSdkVersion": 36,
-            "minSdkVersion": 24
+            "minSdkVersion": 24,
+            "usesCleartextTraffic": false
           },
           "ios": {
             "deploymentTarget": "15.1"

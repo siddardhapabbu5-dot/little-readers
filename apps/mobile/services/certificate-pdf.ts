@@ -1,6 +1,11 @@
 import { Linking, Platform } from "react-native";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
+import { getToken } from "./secure";
+
+const API_URL =
+  process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "") ??
+  "https://api.siwiapp.shop/api";
 
 export type CertificateData = {
   id: string;
@@ -137,24 +142,40 @@ async function nativePdfUri(c: CertificateData) {
   return uri;
 }
 
-/** Web: opens the browser print dialog (choose "Save as PDF"). Phone: creates the PDF and opens save/share. */
+async function fetchCertificatePdfBlob(c: CertificateData): Promise<{ blob: Blob; filename: string }> {
+  const token = await getToken();
+  const res = await fetch(`${API_URL}/learning/certificates/${encodeURIComponent(c.id)}/pdf`, {
+    method: "GET",
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  });
+  if (!res.ok) {
+    throw new Error(`PDF download failed (${res.status})`);
+  }
+  const blob = await res.blob();
+  const safeNo = c.certificateNo.replace(/[^A-Za-z0-9_-]/g, "");
+  const filename = `LearnWise-Certificate-${safeNo || c.id}.pdf`;
+  return { blob, filename };
+}
+
+function triggerWebBlobDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    a.remove();
+    URL.revokeObjectURL(url);
+  }, 10_000);
+}
+
+/** Web: 1-tap direct .pdf file download (no print dialog). Phone: creates the PDF and opens save/share. */
 export async function downloadCertificatePdf(c: CertificateData) {
   if (Platform.OS === "web") {
-    const frame = document.createElement("iframe");
-    frame.style.position = "fixed";
-    frame.style.width = "0";
-    frame.style.height = "0";
-    frame.style.border = "0";
-    document.body.appendChild(frame);
-    const doc = frame.contentWindow!.document;
-    doc.open();
-    doc.write(certificateHtml(c));
-    doc.close();
-    setTimeout(() => {
-      frame.contentWindow!.focus();
-      frame.contentWindow!.print();
-      setTimeout(() => frame.remove(), 60_000);
-    }, 300);
+    const { blob, filename } = await fetchCertificatePdfBlob(c);
+    triggerWebBlobDownload(blob, filename);
     return;
   }
   const uri = await nativePdfUri(c);
@@ -165,19 +186,28 @@ export async function downloadCertificatePdf(c: CertificateData) {
   });
 }
 
-/** Phone share menu (WhatsApp etc.) with the PDF; on the web, the browser share menu or WhatsApp Web. */
+/** Phone & mobile web share menu (WhatsApp etc.) with the real PDF file. */
 export async function shareCertificate(c: CertificateData) {
   const text = certificateShareText(c);
   if (Platform.OS === "web") {
-    const nav = globalThis.navigator as Navigator & { share?: (d: ShareData) => Promise<void> };
-    if (nav?.share) {
-      try {
-        await nav.share({ title: `${c.appName} certificate`, text });
-        return;
-      } catch (err) {
-        if ((err as { name?: string }).name === "AbortError") return;
+    const { blob, filename } = await fetchCertificatePdfBlob(c);
+    const nav = globalThis.navigator as Navigator & {
+      share?: (d: ShareData & { files?: File[] }) => Promise<void>;
+      canShare?: (d: { files?: File[] }) => boolean;
+    };
+    if (typeof File !== "undefined" && nav?.share) {
+      const file = new File([blob], filename, { type: "application/pdf" });
+      if (!nav.canShare || nav.canShare({ files: [file] })) {
+        try {
+          await nav.share({ title: `${c.appName} certificate`, text, files: [file] });
+          return;
+        } catch (err) {
+          if ((err as { name?: string }).name === "AbortError") return;
+        }
       }
     }
+    // Desktop browser fallback: download the PDF file directly and open WhatsApp text.
+    triggerWebBlobDownload(blob, filename);
     await Linking.openURL(`https://wa.me/?text=${encodeURIComponent(text)}`);
     return;
   }
